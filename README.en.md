@@ -8,26 +8,28 @@ Talk to the AI tool on your own computer from a messenger on your phone. You con
 
 ## What works
 
-**`claude-telegram`, `claude-slack`, `claude-discord`, `grok-telegram`, `grok-slack`, `grok-discord`, `local-slack` and `local-discord` have been used end to end with a real account and a real AI** (on macOS, 2026-12-23, Grok 2.0.25). The other 4 combinations were tested only against fake messenger servers. They may fail in real use. On Linux we only installed it (Ubuntu 24.04 on WSL). We have not chatted through it there.
+**All twelve combinations have been used end to end with a real account and a real AI** (2026-12-23). They may fail on a system other than the one in the "Used on" column. Ubuntu is 24.04 on WSL. We used Grok 2.0.25, Cursor 2026.12.04, and exaone3.5:7.8b on Ollama. LM Studio was tested only against a fake server.
 
 Every combination is built to send text and receive the answer. The rest depends on the combination.
 
-| Combination | Send photos, files, voice | Answer the AI's questions from the messenger | "Typing" indicator |
-| --- | --- | --- | --- |
-| `claude-telegram` | ✅ | ✅ | ✅ |
-| `claude-slack` | ❌ | ✅ | ❌ |
-| `claude-discord` | ❌ | ✅ | ✅ |
-| `cursor-telegram` | ✅ | ❌ | ✅ |
-| `cursor-slack` | ❌ | ❌ | ❌ |
-| `cursor-discord` | ❌ | ❌ | ✅ |
-| `grok-telegram` | ✅ | ❌ | ✅ |
-| `grok-slack` | ❌ | ❌ | ❌ |
-| `grok-discord` | ❌ | ❌ | ✅ |
-| `local-telegram` | ❌ | no questions | ✅ |
-| `local-slack` | ❌ | no questions | ❌ |
-| `local-discord` | ❌ | no questions | ✅ |
+| Combination | Send photos, files, voice | Answer the AI's questions from the messenger | "Typing" indicator | Used on |
+| --- | --- | --- | --- | --- |
+| `claude-telegram` | ✅ | ✅ | ✅ | macOS |
+| `claude-slack` | ❌ | ✅ | ❌ | macOS |
+| `claude-discord` | ❌ | ✅ | ✅ | macOS |
+| `cursor-telegram` | ✅ | ❌ | ✅ | Ubuntu |
+| `cursor-slack` | ❌ | ❌ | ❌ | Ubuntu |
+| `cursor-discord` | ❌ | ❌ | ✅ | Ubuntu |
+| `grok-telegram` | ✅ | ❌ | ✅ | macOS |
+| `grok-slack` | ❌ | ❌ | ❌ | macOS |
+| `grok-discord` | ❌ | ❌ | ✅ | macOS |
+| `local-telegram` | ❌ | no questions | ✅ | macOS |
+| `local-slack` | ❌ | no questions | ❌ | macOS |
+| `local-discord` | ❌ | no questions | ✅ | macOS |
 
-`claude` is Claude Code, `cursor` is the Cursor CLI, `grok` is the Grok CLI, and `local` is Ollama or LM Studio on this computer. When Cursor or Grok asks something or waits for permission, the messenger only tells you. You answer on the computer.
+`claude` is Claude Code, `cursor` is the Cursor CLI, `grok` is the Grok CLI, and `local` is Ollama or LM Studio on this computer. When Cursor or Grok asks something or waits for permission, the messenger only tells you. Grok's questions are shown with their options. For Cursor you only see that it is asking. You answer on the computer.
+
+The Cursor CLI is turning into Grok. After you start Cursor, it downloads Grok in the background, and from then on `cursor-agent` may open Grok. In that case start it with `grok` and pick Grok in the setup.
 
 ## Install in 5 minutes
 

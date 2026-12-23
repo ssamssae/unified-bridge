@@ -45,11 +45,13 @@ class Opened(NamedTuple):
     files: Tuple[str, ...]
 
 
-def opened_by(pid: int, proc_dir: Path, lsof: Sequence[str], timeout: float) -> Optional[Opened]:
+def opened_by(
+    pid: int, proc_dir: Path, lsof: Sequence[str], timeout: float, cursor_dir: Path
+) -> Optional[Opened]:
     """그 프로세스가 열어 둔 것. 알 수 없으면 None. 리눅스는 /proc, 맥은 lsof 로 본다."""
     folder = proc_dir / str(pid)
     if folder.is_dir():
-        return _from_proc(folder)
+        return _from_proc(folder) or _from_locks(folder, cursor_dir)
     return _from_lsof(pid, lsof, timeout)
 
 
@@ -66,6 +68,33 @@ def _from_proc(folder: Path) -> Optional[Opened]:
         except OSError:
             continue  # 보는 사이에 닫았다
     return Opened((program,), tuple(files))
+
+
+def _from_locks(folder: Path, cursor_dir: Path) -> Optional[Opened]:
+    """리눅스의 커서는 무엇을 열었는지 못 보게 막는다. 막지 않는 명령줄과 잠금 목록으로 대신 안다.
+
+    SQLite 는 대화를 여는 동안 그 파일에 잠금을 걸어 둔다. /proc/locks 에는 잠근 프로세스와 파일의 번호가 있다.
+    """
+    try:
+        words = (folder / "cmdline").read_bytes().decode("utf-8", "replace").split("\0")
+        locks = (folder.parent / "locks").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    # 커서는 제 폴더의 node 에 같은 폴더의 index.js 를 준다.
+    programs = tuple(os.path.join(os.path.dirname(word), "node") for word in words if word.endswith("/index.js"))[:1]
+    locked = set()
+    for line in locks.splitlines():
+        parts = line.split()  # 1: POSIX ADVISORY READ 5151 08:30:5645623 128 128
+        if len(parts) > 5 and parts[4] == folder.name:
+            locked.add(parts[5].rpartition(":")[2])
+    return Opened(programs, tuple(str(path) for path in cursor_dir.glob("chats/*/*/store.db") if _inode(path) in locked))
+
+
+def _inode(path: Path) -> str:
+    try:
+        return str(path.stat().st_ino)
+    except OSError:
+        return ""
 
 
 def _from_lsof(pid: int, lsof: Sequence[str], timeout: float) -> Optional[Opened]:

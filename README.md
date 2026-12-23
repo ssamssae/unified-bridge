@@ -6,26 +6,28 @@
 
 ## 되는 조합
 
-**진짜 계정과 진짜 AI 로 끝까지 써 본 것은 `claude-telegram`, `claude-slack`, `claude-discord`, `grok-telegram`, `grok-slack`, `grok-discord`, `local-slack`, `local-discord` 여덟이다**(맥, 2026-12-23. 그록은 2.0.25). 나머지 4개는 가짜 메신저 서버로만 시험했다. 진짜로는 안 될 수도 있다. 리눅스는 우분투 24.04(WSL)에서 설치까지만 해 봤고, 메신저로 대화해 보지는 않았다.
+**열두 조합을 모두 진짜 계정과 진짜 AI 로 끝까지 써 봤다**(2026-12-23). 표의 「써 본 곳」이 아닌 컴퓨터에서는 안 될 수도 있다. 우분투는 24.04(WSL)다. 쓴 판은 그록 2.0.25, 커서 2026.12.04, Ollama 의 exaone3.5:7.8b 다. LM Studio 는 가짜 서버로만 시험했다.
 
 글을 보내고 답을 받는 것은 모든 조합에 들어 있다. 나머지는 조합마다 다르다.
 
-| 조합 | 사진·파일·음성 보내기 | AI 의 질문에 메신저에서 답하기 | 「입력 중」 표시 |
-| --- | --- | --- | --- |
-| `claude-telegram` | ✅ | ✅ | ✅ |
-| `claude-slack` | ❌ | ✅ | ❌ |
-| `claude-discord` | ❌ | ✅ | ✅ |
-| `cursor-telegram` | ✅ | ❌ | ✅ |
-| `cursor-slack` | ❌ | ❌ | ❌ |
-| `cursor-discord` | ❌ | ❌ | ✅ |
-| `grok-telegram` | ✅ | ❌ | ✅ |
-| `grok-slack` | ❌ | ❌ | ❌ |
-| `grok-discord` | ❌ | ❌ | ✅ |
-| `local-telegram` | ❌ | 질문 없음 | ✅ |
-| `local-slack` | ❌ | 질문 없음 | ❌ |
-| `local-discord` | ❌ | 질문 없음 | ✅ |
+| 조합 | 사진·파일·음성 보내기 | AI 의 질문에 메신저에서 답하기 | 「입력 중」 표시 | 써 본 곳 |
+| --- | --- | --- | --- | --- |
+| `claude-telegram` | ✅ | ✅ | ✅ | 맥 |
+| `claude-slack` | ❌ | ✅ | ❌ | 맥 |
+| `claude-discord` | ❌ | ✅ | ✅ | 맥 |
+| `cursor-telegram` | ✅ | ❌ | ✅ | 우분투 |
+| `cursor-slack` | ❌ | ❌ | ❌ | 우분투 |
+| `cursor-discord` | ❌ | ❌ | ✅ | 우분투 |
+| `grok-telegram` | ✅ | ❌ | ✅ | 맥 |
+| `grok-slack` | ❌ | ❌ | ❌ | 맥 |
+| `grok-discord` | ❌ | ❌ | ✅ | 맥 |
+| `local-telegram` | ❌ | 질문 없음 | ✅ | 맥 |
+| `local-slack` | ❌ | 질문 없음 | ❌ | 맥 |
+| `local-discord` | ❌ | 질문 없음 | ✅ | 맥 |
 
-`claude` 는 클로드 코드, `cursor` 는 커서 CLI, `grok` 은 그록 CLI, `local` 은 이 컴퓨터의 Ollama 나 LM Studio 다. 커서와 그록이 묻거나 도구 허가를 기다리면 메신저에 글로 알려 주기만 한다. 답은 컴퓨터에서 고른다.
+`claude` 는 클로드 코드, `cursor` 는 커서 CLI, `grok` 은 그록 CLI, `local` 은 이 컴퓨터의 Ollama 나 LM Studio 다. 커서와 그록이 묻거나 도구 허가를 기다리면 메신저에 글로 알려 주기만 한다. 그록의 질문은 보기까지 보이고, 커서는 물어본다는 것만 알린다. 답은 컴퓨터에서 고른다.
+
+커서 CLI 는 그록으로 바뀌고 있다. 커서를 켜면 뒤에서 그록을 내려받고, 그다음부터 `cursor-agent` 가 그록을 켤 수 있다. 그때는 `grok` 으로 켜고, 설치할 때 그록을 고른다.
 
 ## 5분 설치
 

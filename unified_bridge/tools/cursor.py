@@ -283,7 +283,7 @@ class CursorTool(TmuxTool):
         return window, opened
 
     def _opened(self, window: Window) -> Optional[Opened]:
-        return opened_by(window.pid, self._proc_dir, self._lsof, _COMMAND_TIMEOUT)
+        return opened_by(window.pid, self._proc_dir, self._lsof, _COMMAND_TIMEOUT, self._cursor_dir)
 
     def _look(self, turn: _Turn) -> Optional[Screen]:
         """화면을 읽지 못하면 None."""
@@ -341,9 +341,9 @@ def _last_result(turn: _Turn, reason: str) -> ToolResult:
 def _question(questions: Tuple[RecordedQuestion, ...], screen: Screen) -> Optional[QuestionResult]:
     if screen.approval:
         return QuestionResult(prompt=APPROVAL_TEXT)
-    if questions:
-        return _question_result(questions)
-    return QuestionResult(prompt=UNREAD_QUESTION_TEXT) if screen.asking else None
+    if not screen.asking:
+        return None  # 커서는 답을 받은 뒤에야 질문을 기록에 적기도 한다. 끝난 질문을 보내지 않는다
+    return _question_result(questions) if questions else QuestionResult(prompt=UNREAD_QUESTION_TEXT)
 
 
 def _question_result(questions: Tuple[RecordedQuestion, ...]) -> QuestionResult:
