@@ -8,7 +8,7 @@ Talk to the AI tool on your own computer from a messenger on your phone. You con
 
 ## What works
 
-**All twelve combinations have been used end to end with a real account and a real AI** (2026-12-23). They may fail on a system other than the one in the "Used on" column. Ubuntu is 24.04 on WSL. We used Grok 2.0.25, Cursor 2026.12.04, and exaone3.5:7.8b on Ollama. LM Studio was tested only against a fake server.
+**All fifteen combinations have been used end to end with a real account and a real AI** (2026-12-23). They may fail on a system other than the one in the "Used on" column. Ubuntu is 24.04 on WSL. We used Codex 0.180.0 (free ChatGPT account), Grok 2.0.25, Cursor 2026.12.04, and exaone3.5:7.8b on Ollama. LM Studio was tested only against a fake server.
 
 Every combination is built to send text and receive the answer. The rest depends on the combination.
 
@@ -17,6 +17,9 @@ Every combination is built to send text and receive the answer. The rest depends
 | `claude-telegram` | ✅ | ✅ | ✅ | macOS |
 | `claude-slack` | ❌ | ✅ | ❌ | macOS |
 | `claude-discord` | ❌ | ✅ | ✅ | macOS |
+| `codex-telegram` | ✅ | ❌ | ✅ | macOS |
+| `codex-slack` | ❌ | ❌ | ❌ | macOS |
+| `codex-discord` | ❌ | ❌ | ✅ | macOS |
 | `cursor-telegram` | ✅ | ❌ | ✅ | Ubuntu |
 | `cursor-slack` | ❌ | ❌ | ❌ | Ubuntu |
 | `cursor-discord` | ❌ | ❌ | ✅ | Ubuntu |
@@ -27,7 +30,7 @@ Every combination is built to send text and receive the answer. The rest depends
 | `local-slack` | ❌ | no questions | ❌ | macOS |
 | `local-discord` | ❌ | no questions | ✅ | macOS |
 
-`claude` is Claude Code, `cursor` is the Cursor CLI, `grok` is the Grok CLI, and `local` is Ollama or LM Studio on this computer. When Cursor or Grok asks something or waits for permission, the messenger only tells you. Grok's questions are shown with their options. For Cursor you only see that it is asking. You answer on the computer.
+`claude` is Claude Code, `codex` is the Codex CLI, `cursor` is the Cursor CLI, `grok` is the Grok CLI, and `local` is Ollama or LM Studio on this computer. When Codex, Cursor or Grok asks something or waits for permission, the messenger only tells you. Codex's and Grok's questions are shown with their options. For Cursor you only see that it is asking. You answer on the computer.
 
 The Cursor CLI is turning into Grok. After you start Cursor, it downloads Grok in the background, and from then on `cursor-agent` may open Grok. In that case start it with `grok` and pick Grok in the setup.
 
@@ -44,7 +47,7 @@ The Cursor CLI is turning into Grok. After you start Cursor, it downloads Grok i
 
 ### 2. Start the AI
 
-Start Claude Code like this. For Cursor type `cursor-agent`, for Grok type `grok`.
+Start Claude Code like this. For Codex type `codex`, for Cursor type `cursor-agent`, for Grok type `grok`.
 
     tmux new-session -s claude
     claude
@@ -69,7 +72,7 @@ The screen is in Korean. It asks these things in order.
 
 | Screen | What to do |
 | --- | --- |
-| `1/3` | Pick the AI by number: `1` Claude Code, `3` Cursor, `4` Grok, `5` local model. `2` (Codex) is not ready |
+| `1/3` | Pick the AI by number: `1` Claude Code, `2` Codex, `3` Cursor, `4` Grok, `5` local model |
 | `2/3` | Pick the messenger by number: `1` Telegram, `2` Slack, `3` Discord |
 | `3/3` | Paste the bot token and press Enter. Nothing is shown while you paste. Slack asks for the bot token (`xoxb-`) first, then the app token (`xapp-`) |
 | A code like `ABCD-2345` | Send it to your bot in a 1:1 chat from your phone. It works once, for 10 minutes. Whoever sends it becomes the registered person |
@@ -157,7 +160,8 @@ If you did step 3 before step 2, the tokens are still in `~/.config/unified-brid
 
 - **You cannot stop the AI from the messenger.** A message like "stop" waits in line until the current answer is done. Press Esc in the AI window on the computer.
 - **Messages you send on Slack or Discord while the bridge is off never arrive.** Send them again. Telegram keeps messages for up to 24 hours and delivers them later.
-- Codex. The setup screen lists it, but you cannot pick it.
+- Answering Codex's questions and permission requests from the messenger. You only get a notice.
+- Codex with a changed `CODEX_HOME`. Codex older than 0.178.0 was not tested, and the bridge may not be able to type into it.
 - Receiving files that the AI made.
 - Sending photos and files from Slack or Discord.
 - Answering Cursor's and Grok's questions and permission requests from the messenger.

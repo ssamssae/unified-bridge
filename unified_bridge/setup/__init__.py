@@ -12,6 +12,7 @@ from ..messengers import discord, slack
 from ..messengers.telegram import API_BASE
 from ..ports import ToolAdapter, ToolRefused
 from ..tools.claude import ClaudeTool
+from ..tools.codex import CodexTool
 from ..tools.cursor import CursorTool
 from ..tools.grok import GrokTool
 from ..tools.local_model import DEFAULT_LMSTUDIO_URL, DEFAULT_OLLAMA_URL, LocalModelTool
@@ -29,7 +30,7 @@ class Part(NamedTuple):
 
 TOOLS = (
     Part("claude", "Claude Code", True),
-    Part("codex", "Codex", False),
+    Part("codex", "Codex", True),
     Part("cursor", "Cursor", True),
     Part("grok", "Grok", True),
     Part("local", "로컬 모델", True),
@@ -84,6 +85,8 @@ class Env:
                 raise SetupError(exc.notice) from None
             except ValueError:
                 raise SetupError(LOCAL_SERVER_BAD) from None
+        if tool_id == "codex":
+            return CodexTool(target, codex_dir=self.home / ".codex", tmux=self.tmux, ps=self.ps)
         if tool_id == "cursor":
             return CursorTool(
                 target, cursor_dir=self.home / ".cursor", tmux=self.tmux, ps=self.ps, lsof=self.lsof,

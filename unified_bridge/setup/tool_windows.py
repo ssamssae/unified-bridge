@@ -28,6 +28,7 @@ class Words(NamedTuple):
 
 WORDS = {
     "claude": Words("클로드", "클로드가", "클로드를", "claude"),
+    "codex": Words("코덱스", "코덱스가", "코덱스를", "codex"),
     "cursor": Words("커서", "커서가", "커서를", "cursor-agent"),
     "grok": Words("그록", "그록이", "그록을", "grok"),
     "local": Words("로컬 모델", "로컬 모델이", "로컬 모델을"),
