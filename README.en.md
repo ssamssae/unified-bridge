@@ -8,7 +8,7 @@ Talk to the AI tool on your own computer from a messenger on your phone. You con
 
 ## What works
 
-**`claude-telegram`, `claude-slack`, `claude-discord`, `local-slack` and `local-discord` have been used end to end with a real account and a real AI** (on macOS, 2026-12-23). The other 7 combinations were tested only against fake messenger servers. They may fail in real use. On Linux we only installed it (Ubuntu 24.04 on WSL). We have not chatted through it there.
+**`claude-telegram`, `claude-slack`, `claude-discord`, `grok-telegram`, `grok-slack`, `grok-discord`, `local-slack` and `local-discord` have been used end to end with a real account and a real AI** (on macOS, 2026-12-23, Grok 2.0.25). The other 4 combinations were tested only against fake messenger servers. They may fail in real use. On Linux we only installed it (Ubuntu 24.04 on WSL). We have not chatted through it there.
 
 Every combination is built to send text and receive the answer. The rest depends on the combination.
 
@@ -27,7 +27,7 @@ Every combination is built to send text and receive the answer. The rest depends
 | `local-slack` | ❌ | no questions | ❌ |
 | `local-discord` | ❌ | no questions | ✅ |
 
-`claude` is Claude Code, `cursor` is the Cursor CLI, `grok` is the Grok CLI, and `local` is Ollama or LM Studio on this computer. Questions from Cursor and Grok are only shown in the messenger. You answer them on the computer.
+`claude` is Claude Code, `cursor` is the Cursor CLI, `grok` is the Grok CLI, and `local` is Ollama or LM Studio on this computer. When Cursor or Grok asks something or waits for permission, the messenger only tells you. You answer on the computer.
 
 ## Install in 5 minutes
 
@@ -158,7 +158,7 @@ If you did step 3 before step 2, the tokens are still in `~/.config/unified-brid
 - Codex. The setup screen lists it, but you cannot pick it.
 - Receiving files that the AI made.
 - Sending photos and files from Slack or Discord.
-- Answering Cursor's and Grok's questions and permission requests from the messenger. Grok 2.0 cannot even tell you that it is waiting for permission.
+- Answering Cursor's and Grok's questions and permission requests from the messenger.
 - Group chats, server channels, or more than one person.
 - Starting automatically when the computer starts.
 - Windows without WSL.

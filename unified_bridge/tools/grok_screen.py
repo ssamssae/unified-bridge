@@ -1,8 +1,8 @@
 """그록 화면 한 장을 읽는다. tmux 도 파일도 모른다.
 
-입력은 `tmux capture-pane -p -e` 가 낸 글이다. 입력칸은 1.0.87 실물 화면에 맞췄다. 도는 표시와
-기다리는 표시는 지금 쓰는 그록 브릿지가 실물에서 모은 글자다. 화면에서는 상태만 읽고 답과 질문은
-읽지 않는다.
+입력은 `tmux capture-pane -p -e` 가 낸 글이다. 입력칸은 1.0.87 과 2.0.25, 질문 카드와 허가 카드는 2.0.25
+실물 화면에 맞췄다. 나머지 표시는 지금 쓰는 그록 브릿지가 실물에서 모은 글자다. 화면에서는 상태만 읽고
+답과 질문은 읽지 않는다.
 """
 
 from __future__ import annotations
@@ -27,7 +27,8 @@ _WORKING = re.compile(
     r"|^\W*\d+ (?:background )?(?:command|task|agent|subagent|workflow)s? still running\b",
     re.IGNORECASE | re.MULTILINE,
 )
-_ASKING = re.compile(r"^\W*waiting on answers\b", re.IGNORECASE | re.MULTILINE)
+_ASKING = re.compile(r"^\W*waiting (?:on|for) answers\b", re.IGNORECASE | re.MULTILINE)
+_APPROVAL = re.compile(r"^\s*┃\s*(?:\d\s*)?\(.\) No, reject\b", re.MULTILINE)  # 도구 허가 카드의 보기 하나
 # 하위 작업을 멈출지 묻는 창과, 멈추는 중인 화면. 여기에 떨어진 키는 다른 뜻이 된다.
 _BLOCKED = re.compile(r"\bstop them\?|^\W*cancelling\b", re.IGNORECASE | re.MULTILINE)
 
@@ -40,10 +41,13 @@ class Screen:
     working: bool
     asking: bool  # 질문 카드가 떠 있다
     blocked: bool
+    approval: bool = False  # 도구 허가 카드가 떠 있다
 
     @property
     def resting(self) -> bool:
-        return self.composer is not None and not (self.working or self.asking or self.blocked)
+        return self.composer is not None and not (
+            self.working or self.asking or self.blocked or self.approval
+        )
 
     @property
     def images(self) -> int:
@@ -76,6 +80,7 @@ def read_screen(captured: str) -> Screen:
         working=bool(_WORKING.search(live)),
         asking=bool(_ASKING.search(live)),
         blocked=bool(_BLOCKED.search(live)),
+        approval=bool(_APPROVAL.search(live)),
     )
 
 

@@ -4,9 +4,11 @@
 
 옛 판(1.0.x)  sessions/<폴더>/<대화>/chat_history.jsonl  줄마다 type 이 있다. 도구를 부르지 않은
               답 줄이 그 글의 마지막 답이다. 옆의 events.jsonl 에 턴의 시작과 끝을 적는다.
-새 판(2.0.x)  agent-host/projects/<폴더>/agent-transcripts/<대화>/<대화>.jsonl  줄마다 role 이 있다.
-              끝 표시도 도구 결과도 적지 않는다. 일하는 중간에도 글만 있는 줄이 나오고, 넣은 글이
-              한 번 더 적히기도 한다.
+새 판(2.0.x)  agent-host/sessions/<대화>/session.sqlite  모든 대화가 여기에 담긴다(grok_store).
+              agent-host/projects/<폴더>/agent-transcripts/<대화>/<대화>.jsonl  줄마다 role 이 있다.
+              훅을 쓰는 사람에게만 생기고 훅이 돌 때만 적힌다. 앞의 파일이 없을 때만 본다.
+              둘 다 끝 표시가 없다. 일하는 중간에도 글만 있는 줄이 나오고, 넣은 글이 한 번 더
+              적히기도 한다.
 """
 
 from __future__ import annotations
@@ -15,8 +17,9 @@ import json
 import re
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple, Union
 
+from .grok_store import StoredMessages
 from .terminal_text import compact
 
 _SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
@@ -74,7 +77,7 @@ class Conversation:
         self.turns = TurnEvents(grok_dir, session_id)
         self._grok_dir = grok_dir
         self._session_id = session_id
-        self._file = _JsonLines(_history_path(grok_dir, session_id))
+        self._file = _open(_history_path(grok_dir, session_id))
         prompts = [row.text for row in _rows(self._file.read()[0]) if row.kind == "prompt"]
         self._repeated = bool(prompts) and self.log.is_ours(prompts[-1])
 
@@ -90,7 +93,7 @@ class Conversation:
             return
         moved, known = session_id != self._session_id, self._file.path is not None
         self._session_id = session_id
-        self._file = _JsonLines(path)
+        self._file = _open(path)
         rows = _rows(self._file.read()[0])
         if moved:
             rows = self._after_move(rows)
@@ -268,10 +271,17 @@ class _JsonLines:
         return done
 
 
+def _open(path: Optional[Path]) -> Union[_JsonLines, StoredMessages]:
+    return StoredMessages(path) if path is not None and path.suffix == ".sqlite" else _JsonLines(path)
+
+
 def _history_path(grok_dir: Path, session_id: str) -> Optional[Path]:
     """옛 판에서 만든 대화는 새 판에서 이어 열어도 옛 파일에 적는다. 그래서 두 곳을 다 본다."""
     old = grok_dir.glob("sessions/*/%s/chat_history.jsonl" % session_id)
-    new = grok_dir.glob("agent-host/projects/*/agent-transcripts/%s/%s.jsonl" % (session_id, session_id))
+    new = [grok_dir / "agent-host" / "sessions" / session_id / "session.sqlite"]
+    if not new[0].is_file():
+        pattern = "agent-host/projects/*/agent-transcripts/%s/%s.jsonl" % (session_id, session_id)
+        new = list(grok_dir.glob(pattern))
     return _newest([*old, *new])
 
 
@@ -284,8 +294,16 @@ def _newest(paths: Iterable[Path]) -> Optional[Path]:
         except OSError:
             continue
         if state.st_size:
-            found.append((state.st_mtime, str(path), path))
+            found.append((max(state.st_mtime, _wal_time(path)), str(path), path))
     return max(found)[2] if found else None
+
+
+def _wal_time(path: Path) -> float:
+    """SQLite 는 새로 쓴 것을 옆의 -wal 파일에 먼저 담는다."""
+    try:
+        return path.with_name(path.name + "-wal").stat().st_mtime if path.suffix == ".sqlite" else 0.0
+    except OSError:
+        return 0.0
 
 
 def _turn_open(path: Path) -> bool:

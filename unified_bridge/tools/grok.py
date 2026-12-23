@@ -3,8 +3,8 @@
 그록을 켜거나 끄지 않는다. 글은 tmux 로 넣고, 답과 질문은 그록이 남기는 기록에서 읽는다. 화면에서는
 입력칸이 비었는지와 일하는 중인지만 읽는다.
 
-질문 카드와 도구 허가는 알리기만 한다. 두 화면의 실물을 확인하지 못했다. 숫자 키 하나가 화면에 따라
-답 고르기도 되고 도구 허가도 되기 때문에, 실물을 보기 전에는 키를 보내지 않는다.
+질문 카드와 도구 허가는 알리기만 한다. 숫자 키 하나가 화면에 따라 답 고르기도 되고 도구 허가도 되기
+때문에 키를 보내지 않는다.
 
 로그와 예외에는 짧은 영어 코드만 남긴다. 본문과 답은 남기지 않는다.
 """
@@ -314,7 +314,7 @@ def _question(turn: _Turn, screen: Screen) -> Optional[QuestionResult]:
         return _question_result(questions)
     if screen.asking:
         return QuestionResult(prompt=UNREAD_QUESTION_TEXT)
-    if turn.record.turns.waited() >= _APPROVAL_SECONDS:
+    if screen.approval or turn.record.turns.waited() >= _APPROVAL_SECONDS:
         return QuestionResult(prompt=APPROVAL_TEXT)
     return None
 
