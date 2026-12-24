@@ -20,10 +20,11 @@ import os
 import re
 import secrets
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import AbstractSet, Callable, List, Optional, Sequence, Tuple
 
+from ..feedback import stuck
 from ..language import tr
 from ..ports import ALREADY_ENDED, ToolBusy, ToolRefused
 from ..types import (
@@ -51,7 +52,7 @@ log = logging.getLogger("unified_bridge.claude")
 
 APPROVAL_TEXT = "클로드가 컴퓨터 화면에서 허가를 기다려요. 「멈춰」라고 보내면 거절하고 멈춰요."
 GONE_TEXT = "클로드 창이 닫혔거나 클로드가 꺼졌어요. 컴퓨터를 확인해 주세요."
-UNVERIFIED_TEXT = "클로드 창의 상태를 확인하지 못했어요. 컴퓨터를 확인해 주세요."
+UNVERIFIED_TEXT = stuck("클로드 창의 상태를 확인하지 못했어요. 컴퓨터를 확인해 주세요.")
 FAILED_TEXT = "클로드가 답하다가 오류를 냈어요. 컴퓨터 화면을 확인해 주세요."
 INTERRUPTED_TEXT = "컴퓨터에서 작업을 멈췄어요."
 REJECTED_TEXT = "거절했어요. 클로드가 하던 일을 멈췄어요."
@@ -59,7 +60,7 @@ STOPPED_LATE_TEXT = "하던 일이 이제 멈췄어요."
 LEFTOVER_TEXT = "컴퓨터의 클로드 입력칸에 보낸 글이 남아 있어요. 지워야 다음 글을 보낼 수 있어요."
 COMMANDS_LEFT_TEXT = "클로드가 뒤에서 돌리던 명령은 컴퓨터에서 아직 돌고 있어요. 끄려면 컴퓨터의 클로드 창에서 꺼 주세요."
 REPLACED_TEXT = "컴퓨터에서 새 대화를 시작해서 답을 받지 못했어요."
-STOPPED_TEXT = "클로드가 답을 남기지 않고 멈췄어요. 컴퓨터 화면을 확인해 주세요."
+STOPPED_TEXT = stuck("클로드가 답을 남기지 않고 멈췄어요. 컴퓨터 화면을 확인해 주세요.")
 CLIPPED_TEXT = "클로드가 물어보고 있어요. 질문이 창보다 길어서 다 읽지 못했어요."
 
 _ANSWER_MAX = 500
@@ -71,7 +72,7 @@ REFUSALS = {
     "bad_attachment_path": "파일을 저장한 곳의 이름 때문에 클로드에 전달하지 못했어요.",
     "claude_not_in_window": GONE_TEXT,
     "folder_changed": FOLDER_CHANGED_TEXT,
-    "session_unknown": "클로드의 대화 기록을 찾지 못해서 전달하지 않았어요. 컴퓨터를 확인해 주세요.",
+    "session_unknown": stuck("클로드의 대화 기록을 찾지 못해서 전달하지 않았어요. 컴퓨터를 확인해 주세요."),
     "folder_untrusted": "클로드가 이 폴더를 믿어도 되는지 물어보는 중이라 전달하지 않았어요. 한 번 고르면 계속 믿어요. "
     "컴퓨터 화면에서 고른 뒤 다시 보내 주세요.",
     "paste_unconfirmed": "글이 클로드 입력칸에 제대로 들어갔는지 확인하지 못해서 보내지 않았어요. 컴퓨터의 클로드 입력칸에 "
@@ -125,6 +126,7 @@ class Timing:
     landing: float = 15.0  # 넣은 글이 기록에 적힐 때까지. 훅이 있으면 늦게 적힌다
     answer: float = 5.0  # 질문의 답이 기록에 적힐 때까지
     unread: float = 3.0  # 허가 창을 읽지 못할 때, 다시 그리는 중으로 볼 때까지
+    agent_record: float = 5.0  # 하위 에이전트의 도구 호출이 기록에 적힐 때까지. 창이 1~2초 먼저 뜬다
     record: float = 1.0  # 허락한 도구 호출이 기록에 적힐 때까지. 잰 것은 0.03초다
     stop: float = 8.0  # Esc 를 누른 뒤 멈춘 것이 보일 때까지
     idle_grace: float = 20.0  # 끝맺음 없이 쉬는 화면을 멈춘 것으로 볼 때까지
@@ -140,6 +142,7 @@ class _Asked:
     folder: str
     finished: int  # 그때까지 끝난 도구 호출의 수. 똑같은 창이 다시 떴는지 가린다
     result: QuestionResult
+    early: bool = field(default=False, compare=False)  # 견줄 기록이 아직 적히지 않았을 수 있다
 
     @property
     def key(self) -> Tuple[object, ...]:
@@ -158,6 +161,8 @@ class _Turn:
     result: Optional[QuestionResult] = None
     asked: Optional[_Asked] = None  # 지금 떠 있는 허가
     unread_since: Optional[float] = None  # 허가 창을 읽지 못하기 시작한 때
+    early: Tuple[object, ...] = ()  # 기록이 적히기를 기다리는 허가와, 그 허가를 처음 본 때
+    early_since: float = 0.0
     unknown_since: Optional[float] = None  # 모르는 화면이 뜬 때
     rejected: bool = False  # 메신저에서 거절했다. 클로드는 하던 일을 멈춘다
     settled: Tuple[object, ...] = ()  # 방금 답한 질문이나 허가. 화면이 늦게 지워져도 다시 묻지 않는다
@@ -438,24 +443,36 @@ class ClaudeTool(TmuxTool):
         turn.unread_since = None
         if now.key == turn.settled and clock < turn.settled_until:
             return None
+        if now.early and self._too_early(turn, now, clock):
+            turn.asked = turn.result = None
+            return None
         before, turn.asked, turn.result = turn.asked, now, now.result
         if before is not None and before.key != now.key and before.result == now.result:
             turn.asked = turn.result = None  # 글이 같은 다른 허가다. 한 번 끊어야 옛 단추가 듣지 않는다
         return turn.result
+
+    def _too_early(self, turn: _Turn, now: _Asked, clock: float) -> bool:
+        """지금 물으면 「거절」만 있는 카드가 먼저 가고, 기록이 적힌 뒤에 「허락」이 있는 카드가 또 간다. 그래서 기다린다."""
+        if turn.asked is not None and turn.asked.key == now.key:
+            return False  # 이미 보낸 카드다
+        if turn.early != now.key:
+            turn.early, turn.early_since = now.key, clock
+        return clock - turn.early_since < self._timing.agent_record
 
     def _permit(self, turn: _Turn, screen: Screen) -> Optional[_Asked]:
         """화면의 허가 창을 기록과 견준다. 클로드가 기다리는 중이 아니라고 하면 None."""
         permit, record = screen.permit, turn.log
         if permit is None or turn.status not in ("", "waiting"):
             return None
-        calls = turn.transcript.agent_calls() if permit.agent else record.waiting
+        calls, writing = turn.transcript.agent_calls() if permit.agent else (record.waiting, False)
         verdicts = [(permit.shows(call.tool, call.payload), call.folder) for call in calls]
         folders = {folder for same, folder in verdicts if same}
         matched = True if folders else False if any(same is False for same, _ in verdicts) else None
         folder = record.folder
+        early = permit.agent and (matched is None or matched is False and writing)
         if permit.agent:  # 어느 에이전트의 어떤 호출인지 하나로 정해져야 한다
             matched, folder = len(folders) == 1, folders.pop() if len(folders) == 1 else ""
-        return _Asked(permit, folder, record.finished, _permit_question(permit, folder, matched))
+        return _Asked(permit, folder, record.finished, _permit_question(permit, folder, matched), early)
 
     def _open_question(self, turn: _Turn, screen: Screen) -> Optional[QuestionResult]:
         shown = screen.question

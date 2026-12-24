@@ -7,11 +7,12 @@ import shlex
 import stat
 from functools import partial
 from pathlib import Path
-from typing import List, Tuple
+from typing import Callable, List, Tuple
 
 from ..language import tr
 from . import Env, SetupError, say, service
 from .accounts import ACCOUNTS, Slot
+from .gemini_folder import check as check_gemini
 from .local_server import check as check_model, senses
 from .store import Store, messenger_of, tool_of
 from .tool_windows import look, words_of
@@ -24,7 +25,7 @@ def doctor(env: Env, store: Store, combo: str) -> bool:
     for title, check in (
         (tr("설정 파일 권한"), _permissions),
         *((tr(slot.name), partial(_token, slot)) for slot in ACCOUNTS[messenger_of(combo)].slots),
-        (tr("로컬 모델"), _model) if tool_of(combo) == "local" else (words_of(tool_of(combo)).name + tr(" 창"), _window),
+        _tool_check(tool_of(combo)),
         (tr("브릿지"), _running),
         *(((tr("자동 시작"), service.check),) if service.registered(env, combo) else ()),
     ):
@@ -35,6 +36,11 @@ def doctor(env: Env, store: Store, combo: str) -> bool:
         say("%s %s: %s" % ("✅" if ok else "❌", title, text))
         healthy = healthy and ok
     return healthy
+
+
+def _tool_check(tool: str) -> Tuple[str, Callable[[Env, Store, str], Tuple[bool, str]]]:
+    name = words_of(tool).name
+    return {"local": (name, _model), "gemini": (name, _gemini)}.get(tool, (name + tr(" 창"), _window))
 
 
 def _permissions(env: Env, store: Store, combo: str) -> Tuple[bool, str]:
@@ -85,6 +91,10 @@ def _model(env: Env, store: Store, combo: str) -> Tuple[bool, str]:
     if ok and ACCOUNTS[messenger_of(combo)].receives_files:
         text += "\n" + senses(env, session)
     return ok, text
+
+
+def _gemini(env: Env, store: Store, combo: str) -> Tuple[bool, str]:
+    return check_gemini(env, store.load(combo).agent_session)
 
 
 def _running(env: Env, store: Store, combo: str) -> Tuple[bool, str]:

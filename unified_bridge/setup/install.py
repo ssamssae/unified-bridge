@@ -14,6 +14,7 @@ from ..language import tr
 from ..types import Capabilities
 from . import MESSENGERS, TOOLS, Env, Part, SetupError, ask, confirm, printable, say
 from .accounts import ACCOUNTS, Account, Slot
+from .gemini_folder import choose_folder
 from .local_server import (
     ADDRESS,
     LINK,
@@ -31,9 +32,11 @@ from .tool_windows import find_windows, how_to_start, words_of
 
 WINDOWS_NOT_READY = "윈도에서는 아직 준비 중이에요. 윈도라면 WSL 안에서 해 주세요."
 NO_REAL_WINDOW = "연결할 수 있는 %s 창이 없어서 멈췄어요. 저장한 것은 없어요. 창을 켠 뒤 setup 을 다시 해 주세요."
+ASKS_LESS = "AI 가 스스로 검토하는 모드면 허가 카드가 오지 않아요. 나에게 묻게 바꾸는 법은 내려받은 폴더의 docs/permit.md 에 있어요."
 NO_HIDDEN_INPUT = "여기서는 토큰을 숨겨서 받을 수 없어요. 터미널을 열고 직접 실행해 주세요."
 
 _TOKEN_TRIES = 3  # 칸마다
+_REVIEWERS = ("claude", "codex", "grok")  # 켤 때의 모드에 따라 허가를 묻지 않는다
 
 
 def setup(env: Env, store: Store, program: str) -> int:
@@ -55,9 +58,12 @@ def setup(env: Env, store: Store, program: str) -> int:
         raise SetupError(tr(RUNNING))
     if not may_replace(store, combo):
         return 0
-    # 창이나 모델이 없으면 어차피 끝까지 갈 수 없다. 토큰과 짝짓기보다 먼저 본다.
+    # 창이나 모델, 로그인이 없으면 어차피 끝까지 갈 수 없다. 토큰과 짝짓기보다 먼저 본다.
+    folder = ""
     if tool.id == "local":
-        (target, capabilities), folder = _choose_model(env), ""
+        target, capabilities = _choose_model(env)
+    elif tool.id == "gemini":
+        target, capabilities = choose_folder(env)
     else:
         target, folder, capabilities = choose_window(env, tool.id)
     account = ACCOUNTS[messenger.id]
@@ -79,6 +85,8 @@ def setup(env: Env, store: Store, program: str) -> int:
     save(store, combo, config, tokens, tr("\n설치를 마쳤어요."))
     say(tr("\n켜기       %s run %s") % (program, combo))
     say(tr("상태 확인  %s doctor") % program)
+    if tool.id in _REVIEWERS:
+        say("\n" + tr(ASKS_LESS))
     return 0
 
 

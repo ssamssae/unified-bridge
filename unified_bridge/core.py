@@ -14,11 +14,12 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Callable, Deque, Dict, List, Optional, Sequence, Set
 
+from .feedback import link, stuck, stuck_in
 from .language import tr
 from .locks import FileLock, session_lock
 from .outgoing import Item, OutgoingFiles, hint, size_text, split_marks, wants_files
 from .ports import ALREADY_ENDED, MessengerPort, ToolAdapter, ToolBusy, ToolRefused
-from .state import SeenNonces, ensure_private_dir
+from .state import DailyMarks, SeenNonces, ensure_private_dir
 from .types import (
     MEDIA_KINDS,
     OK,
@@ -43,6 +44,7 @@ _COMBO_ID = re.compile(r"[a-z0-9_]+-[a-z0-9_]+")
 _LOG_KEY = secrets.token_bytes(32)  # 켤 때마다 바뀐다. 없으면 로그의 해시로 짧은 글(인증 번호 따위)을 맞혀 볼 수 있다
 _DONE = -1  # 여러 개 고르기의 「선택 완료」 단추
 _STOP_WORDS = frozenset({"멈춰", "그만", "중지", "stop", "/stop"})  # 이 말만 적어 보내면 하던 일을 멈춘다
+_FEEDBACK_WORDS = frozenset({"피드백", "feedback", "/feedback"})  # 이 말만 적어 보내면 글 칸의 주소를 준다
 _WRITTEN_SHOWN = 300  # 멈춘 뒤에 보여 주는 글자 수. 어디까지 했는지는 끝을 봐야 안다
 _WAIT_NOTICE = 5.0  # 글이 이만큼(초) 줄에 서 있으면 기다린다고 알린다
 _NOTICE_RETRY_WAIT = 60.0  # 질문을 못 보냈다는 안내마저 못 갔을 때 쉬는 시간(초)
@@ -74,7 +76,7 @@ class Notices:
     question_closed: str = "이미 끝난 질문이에요."
     answer_failed: str = "답을 전달하지 못했어요. 다시 시도해 주세요."
     answer_on_computer: str = "메신저에서 답할 수 없는 질문이에요. 컴퓨터에서 답해 주세요."
-    tool_failed: str = "도구에 문제가 생겨 멈췄어요. 컴퓨터 화면을 확인해 주세요."
+    tool_failed: str = stuck("도구에 문제가 생겨 멈췄어요. 컴퓨터 화면을 확인해 주세요.")
     empty_final: str = "일이 끝났어요. 답 글은 비어 있어요."
     multi_done: str = "선택 완료"
     multi_picked: str = "고른 항목: "
@@ -98,7 +100,7 @@ class Notices:
     nothing_to_stop: str = "메신저에서 시킨 일 가운데 지금 하고 있는 것이 없어요."
     ended_first: str = "멈추기 전에 일이 끝났어요."
     stop_unsupported: str = "이 도구는 아직 메신저에서 멈출 수 없어요. 하던 일은 이어져요."
-    stop_failed: str = "멈추지 못했어요. 컴퓨터 화면을 확인해 주세요."
+    stop_failed: str = stuck("멈추지 못했어요. 컴퓨터 화면을 확인해 주세요.")
     left: str = "기다리던 글 %d개를 아직 넣지 않았어요. 「이어서 하기」를 눌러야 넣어요. 새 글을 보내면 그 글만 넣어요."
     left_unseen: str = "기다리던 글 %d개를 아직 넣지 않았어요. 고르는 단추가 안 보이면 「멈춰」라고 다시 보내 주세요."
     resume: str = "이어서 하기"
@@ -108,6 +110,11 @@ class Notices:
     waiting_question: str = "떠 있는 질문에 답하면 이어져요."
     waiting_other: str = "다른 메신저에서 시킨 일이 끝나면 넣을게요."
     waiting_tool: str = "AI 가 컴퓨터에서 다른 일을 하고 있거나, 글을 받을 수 없는 화면이에요. 오래 걸리면 컴퓨터를 봐 주세요."
+    feedback: str = (
+        "안 되는 것이나 바라는 것을 아래의 글 칸에 적어 주세요. 로그인은 하지 않아요.\n"
+        "주소에는 브릿지의 판, AI, 메신저, 컴퓨터의 종류만 들어 있어요. 나눈 말과 파일은 들어 있지 않아요."
+    )
+    feedback_after: str = "되풀이되면 여기에 알려 주세요:"
 
 
 @dataclass
@@ -168,6 +175,8 @@ class Bridge:
         self._combo_dir = state_dir / "combos" / combo_id
         self._combo_lock = FileLock(self._combo_dir / "bridge.lock")
         self._seen: Optional[SeenNonces] = None
+        self._linked: Optional[DailyMarks] = None  # 오늘 글 칸의 주소를 붙인 오류
+        self._link = link(combo_id)
         self._capabilities = Capabilities()
         self._queue: Deque[Turn] = deque()
         self._turn_id: Optional[str] = None
@@ -202,6 +211,7 @@ class Bridge:
         except (OSError, ValueError, TypeError) as exc:
             self._log_exception("seen_file_unreadable", exc)
             return Result("seen_file_unreadable")
+        self._linked = DailyMarks(self._combo_dir / "linked.json")
         try:
             self._capabilities = self._tool.capabilities()
             result = self._messenger.start()
@@ -322,8 +332,12 @@ class Bridge:
             # 빈 글은 엔터만 치는 것과 같아서 화면의 질문을 승인할 수 있다.
             self._log("drop_blank", inbound.text)
             return
-        if inbound.text.strip().rstrip(" .!~").lower() in _STOP_WORDS:
+        word = inbound.text.strip().rstrip(" .!~").lower()
+        if word in _STOP_WORDS:
             self._on_stop()
+            return
+        if word in _FEEDBACK_WORDS:  # AI 에게 넘기지 않는다. 하던 일과 떠 있는 질문은 그대로 둔다
+            self._say(self._notices.feedback + "\n\n" + self._link)
             return
         question = self._question
         if question is not None and question is self._asked:
@@ -372,7 +386,7 @@ class Bridge:
         except Exception as exc:
             self._session_lock.release()
             self._log_exception("submit_failed", exc)
-            self._say(_notice_of(exc) or self._notices.tool_failed)
+            self._say(self._with_link(_notice_of(exc) or self._notices.tool_failed))
             return True
         self._show_typing()
         return True
@@ -471,10 +485,10 @@ class Bridge:
             last = self._tool.poll(self._turn_id) if result.ok else None
         except Exception as exc:
             self._log_exception("stop_failed", exc)
-            return _notice_of(exc) or self._notices.stop_failed
+            return self._with_link(_notice_of(exc) or self._notices.stop_failed)
         if not result.ok:
             self._log("stop_failed", result.error)
-            return result.notice or self._notices.stop_failed
+            return self._with_link(result.notice or self._notices.stop_failed)
         if self._question is not None and self._question.card is not None:
             self._send(Outbound(kind="answered", card=self._question.card, text=self._notices.stopped))
         self._end_turn()
@@ -521,7 +535,7 @@ class Bridge:
                 self._offer(paths)
         else:
             self._end_turn()
-            self._say(result.text or self._notices.tool_failed)
+            self._say(self._with_link(result.text or self._notices.tool_failed))
 
     # AI 가 보내겠다고 한 파일
 
@@ -613,7 +627,7 @@ class Bridge:
 
     def _open_question(self, result: QuestionResult) -> _OpenQuestion:
         if not self._capabilities.approval or not (result.options or result.free_text):
-            text = result.prompt + "\n\n" + self._notices.answer_on_computer
+            text = self._with_link(result.prompt + "\n\n" + self._notices.answer_on_computer)
             return _OpenQuestion(result, Outbound(kind="text", text=text), {}, accepts_text=False)
         if not result.options:
             return _OpenQuestion(result, Outbound(kind="text", text=result.prompt), {}, accepts_text=True)
@@ -639,6 +653,13 @@ class Bridge:
         if self._typing_at is None or now - self._typing_at >= self._typing_interval:
             self._typing_at = now
             self._send(Outbound(kind="typing"))
+
+    def _with_link(self, notice: str) -> str:
+        """사용자가 스스로 풀기 어려운 오류면 끝에 글 칸의 주소를 붙인다. 같은 오류에는 하루에 한 번만 한다."""
+        trouble = stuck_in(notice)
+        if not trouble or not self._linked.first(trouble):
+            return notice
+        return "%s\n\n%s %s" % (notice, self._notices.feedback_after, self._link)
 
     def _say(self, text: str) -> None:
         self._send(Outbound(kind="text", text=text))

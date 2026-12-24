@@ -24,6 +24,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, NamedTuple, Optional, Tuple
 
+from ..feedback import VERSION
 from ..invisible import mark_invisible
 from ..types import OK, Button, Card, Inbound, Outbound, Result
 from .files import (
@@ -43,7 +44,7 @@ GATEWAY_DOMAIN = "discord.gg"  # events/gateway 에 적힌 주소는 wss://gatew
 # 단추 누름 INTERACTION_CREATE 는 그 목록에 없다. 인텐트로 켜는 이벤트가 아니다.
 INTENTS = 1 << 12
 # 형식은 「User Agent」 절. 이 프로그램을 소개하는 주소와 판 번호다. 판 번호는 pyproject.toml 과 같아야 한다.
-USER_AGENT = "DiscordBot (https://kangdaejong.com/bridge/, 0.0.1)"
+USER_AGENT = "DiscordBot (https://kangdaejong.com/bridge/, %s)" % VERSION
 
 MAX_TEXT = 2000  # 글자. resources/message 「Create Message」
 MAX_LABEL = 80  # 글자. components/reference 「Button Structure」

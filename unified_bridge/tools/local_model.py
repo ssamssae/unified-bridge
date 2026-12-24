@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from ..feedback import stuck
 from ..language import tr
 from ..ports import ALREADY_ENDED, ToolBusy, ToolRefused
 from ..types import MEDIA_KINDS, OK, Capabilities, Choice, ErrorResult, FinalResult, PendingResult, Result, ToolResult, Turn
@@ -69,10 +70,10 @@ NONE_SENT_TEXT = "같이 보낸 것도 전달하지 않았어요."
 HEARD_TEXT = "들은 말: 「%s」"
 ANSWER_TEXT = "로컬 모델은 질문을 하지 않아서 여기서 답할 수 없어요."
 EMPTY_PROMPT_TEXT = "보낼 글이 없어요."
-PARSE_TEXT = "로컬 모델 서버의 응답을 읽지 못했어요."
+PARSE_TEXT = stuck("로컬 모델 서버의 응답을 읽지 못했어요.")
 SERVER_ERROR_TEXT = "로컬 모델 서버가 오류를 냈어요."
 TLS_TEXT = "로컬 모델 서버와 보안 연결을 하지 못했어요."
-GENERIC_TEXT = "로컬 모델에 문제가 생겼어요."
+GENERIC_TEXT = stuck("로컬 모델에 문제가 생겼어요.")
 STOP_UNSEEN_TEXT = "로컬 모델이 멈췄는지 확인하지 못했어요. 컴퓨터를 확인해 주세요."
 STOPPED_LATE_TEXT = "하던 일이 이제 멈췄어요."
 

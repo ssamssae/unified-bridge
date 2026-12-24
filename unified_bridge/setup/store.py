@@ -42,7 +42,7 @@ class Config:
     chat_id: str
     sender_id: str
     pairing_code: str  # 이미 쓴 코드. 늦게 또 온 코드 글을 AI 에게 넘기지 않으려고 적어 둔다
-    folder: str = ""  # 설치할 때 AI 가 켜져 있던 폴더. 로컬 모델과, 이것을 적기 전에 설치한 조합은 비어 있다
+    folder: str = ""  # 설치할 때 AI 가 켜져 있던 폴더. 로컬 모델과 제미나이, 이것을 적기 전에 설치한 조합은 비어 있다
 
 
 class Store:

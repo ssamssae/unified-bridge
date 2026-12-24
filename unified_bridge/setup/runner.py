@@ -14,6 +14,7 @@ from ..tools.tmux_tool import FOLDER_CHANGED_TEXT
 from ..types import Inbound, Result
 from . import Env, SetupError, confirm, say
 from .accounts import ACCOUNTS
+from .gemini_folder import why_not
 from .install import WINDOWS_NOT_READY
 from .local_server import outside_note
 from .old_bridges import refuse_if_running
@@ -157,6 +158,8 @@ def _why(env: Env, config: Config, error: str) -> str:
     """브릿지가 켜지지 않은 까닭."""
     if error == "start_failed" and config.tool == "local":
         return tr(_LOCAL_START_FAILED)
+    if error == "start_failed" and config.tool == "gemini":
+        return why_not(env, config.agent_session) or tr(_LOCAL_START_FAILED)
     if error == "start_failed":  # 확인하지 못했거나 다른 폴더의 창일 수 있다
         reason = look(env, config.tool, config.agent_session, config.folder)[1]
         if reason:

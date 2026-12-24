@@ -121,6 +121,7 @@ ENGLISH: Dict[str, str] = {
     "  {0} run <조합>                  브릿지 켜기. Ctrl+C 로 끕니다\n"
     "  {0} doctor [조합]               상태 확인\n"
     "  {0} list                        설치한 조합 보기\n"
+    "  {0} feedback [조합]             안 되는 것을 알리는 글 칸의 주소\n"
     "  {0} remove <조합>               조합이 만든 파일 지우기\n"
     "  {0} service install <조합>      로그인할 때 저절로 켜기\n"
     "  {0} service uninstall <조합>    저절로 켜기를 끄고 지우기\n"
@@ -135,6 +136,7 @@ ENGLISH: Dict[str, str] = {
         "  {0} run <combination>                  Start the bridge. Ctrl+C stops it\n"
         "  {0} doctor [combination]               Check that everything works\n"
         "  {0} list                               Show the combinations you installed\n"
+        "  {0} feedback [combination]             The address of the form for telling us what does not work\n"
         "  {0} remove <combination>               Delete the files a combination made\n"
         "  {0} service install <combination>      Start it whenever you log in\n"
         "  {0} service uninstall <combination>    Stop that and remove the registration\n"
@@ -142,6 +144,10 @@ ENGLISH: Dict[str, str] = {
         "  {0} service [combination] --dry-run    Only show the file it would register\n"
         "\n"
         "Combinations: {1}",
+    "안 되는 것이나 바라는 것을 아래의 글 칸에 적어 주세요. 브라우저에서 열고, 로그인은 하지 않아요.\n"
+    "주소에는 브릿지의 판, AI, 메신저, 컴퓨터의 종류만 들어 있어요.":
+        "Tell us what does not work, or what you would like, in the form below. Open it in a browser. You do not sign in.\n"
+        "The address only holds the version of the bridge and the kind of AI, messenger and computer.",
     "모르는 명령이거나 인자가 맞지 않아요.": "Unknown command, or the arguments do not fit.",
     "설치한 조합이 없어요. unified-bridge setup 으로 먼저 설치해 주세요.": "Nothing is installed yet. Run unified-bridge setup first.",
     "설치하지 않은 조합이에요. unified-bridge list 로 설치한 조합을 볼 수 있어요.":
@@ -230,6 +236,9 @@ ENGLISH: Dict[str, str] = {
     "2/3  어느 메신저로 연결할까요?": "2/3  Which messenger do you want to use?",
     "\n설치를 마쳤어요.": "\nInstalled.",
     "상태 확인  %s doctor": "Check    %s doctor",
+    "AI 가 스스로 검토하는 모드면 허가 카드가 오지 않아요. 나에게 묻게 바꾸는 법은 내려받은 폴더의 docs/permit.md 에 있어요.":
+        "In a mode where the AI reviews commands by itself, no permission cards come. "
+        "docs/permit.en.md in the folder you downloaded shows how to make it ask you.",
     "%s 조합은 이미 설치돼 있어요. 덮어쓰면 옛 설정은 따로 보관해요.":
         "%s is already installed. If you overwrite it, the old settings are kept in a separate folder.",
     "덮어쓸까요?": "Overwrite it?",
@@ -536,6 +545,12 @@ ENGLISH: Dict[str, str] = {
     "다른 메신저에서 시킨 일이 끝나면 넣을게요.": "It goes in when the work asked for from another messenger is done.",
     "AI 가 컴퓨터에서 다른 일을 하고 있거나, 글을 받을 수 없는 화면이에요. 오래 걸리면 컴퓨터를 봐 주세요.":
         "The AI is busy on the computer, or its screen cannot take text now. If it takes long, look at the computer.",
+    "안 되는 것이나 바라는 것을 아래의 글 칸에 적어 주세요. 로그인은 하지 않아요.\n"
+    "주소에는 브릿지의 판, AI, 메신저, 컴퓨터의 종류만 들어 있어요. 나눈 말과 파일은 들어 있지 않아요.":
+        "Tell us what does not work, or what you would like, in the form below. You do not sign in.\n"
+        "The address only holds the version of the bridge and the kind of AI, messenger and computer. "
+        "Your messages and files are not in it.",
+    "되풀이되면 여기에 알려 주세요:": "If this keeps happening, tell us here:",
 
     # outgoing.py
     "[보내기: \"%s\"]": "[send: \"%s\"]",
@@ -998,4 +1013,87 @@ ENGLISH: Dict[str, str] = {
 
     # tools/transcribe.py
     "1시간이 넘는 음성은 글로 바꾸지 못해요. 나눠서 보내 주세요.": "Voice messages over 1 hour cannot be turned into text. Send them in parts.",
+
+    # tools/gemini.py
+    "컴퓨터에 제미나이(Antigravity CLI)가 없어요. 설치한 뒤 다시 보내 주세요.":
+        "Gemini (Antigravity CLI) is not on your computer. Install it, then send this again.",
+    "제미나이가 일할 폴더가 없어요. unified-bridge setup 으로 다시 골라 주세요.":
+        "The folder Gemini works in is gone. Run unified-bridge setup and pick one again.",
+    "홈 폴더나 그 위의 폴더에서는 쓸 수 없어요. 제미나이는 일하는 폴더 안의 파일을 묻지 않고 읽어요. 그 안의 폴더 하나를 골라 주세요.":
+        "Your home folder, or a folder above it, cannot be used. Gemini reads files in its work folder without asking. "
+        "Pick one folder inside it.",
+    "제미나이에 로그인돼 있지 않아요. 컴퓨터에서 agy login 으로 로그인한 뒤 다시 보내 주세요.":
+        "Gemini is not signed in. Run agy login on your computer, then try again.",
+    "제미나이의 사용량 한도에 걸린 것 같아요. /usage 를 보내면 남은 양이 나와요. 슬랙에서는 앞을 한 칸 띄워요.":
+        "It looks like you hit Gemini's usage limit. Send /usage to see how much is left. In Slack, put a space before it.",
+    "제미나이가 켜지지 않았어요. 컴퓨터에서 agy 가 켜지는지 봐 주세요.":
+        "Gemini did not start. Check on your computer that agy starts.",
+    "제미나이가 답을 마치지 못하고 꺼졌어요. 다시 보내 주세요.":
+        "Gemini closed before it finished answering. Please send it again.",
+    "제미나이가 오류를 냈어요. 잠시 뒤에 다시 보내 주세요.": "Gemini reported an error. Please try again in a moment.",
+    "새 대화를 시작할게요. 다음 글부터 앞의 말을 모르는 새 대화예요.":
+        "Starting a new chat. From your next message on, Gemini will not know what was said before.",
+    "뒤에서 도는 명령이 있어서 새 대화를 시작하지 않았어요. 「멈춰」라고 보낸 뒤 다시 보내 주세요.":
+        "A command is still running in the background, so a new chat was not started. Send \"stop\" first, then "
+        "try again.",
+    "※ 앞의 대화를 열지 못해서 새 대화로 시작했어요.": "Note: the earlier chat could not be opened, so this is a new one.",
+    "거절해서 하지 않았어요.": "You rejected it, so it was not done.",
+    "※ 메신저에 옮길 수 없는 질문이 있어서 답하지 않고 넘겼어요.":
+        "Note: Gemini asked something that cannot be shown here, so it was skipped without an answer.",
+    "※ 답이 길거나 일이 많아서 제미나이가 중간에 끝냈어요. 이어서 하라고 보내면 이어서 해요.":
+        "Note: Gemini stopped partway because the answer or the work was too long. Tell it to continue if you want more.",
+    "제미나이가 이 말에는 답하지 않겠다고 했어요.": "Gemini declined to answer this.",
+    "※ 뒤에서 도는 명령이 있어요. 끝나면 소식을 보낼게요. 그사이 글을 보내면 이어서 하고, 「멈춰」라고 보내면 그 명령도 꺼요.":
+        "Note: a command is still running in the background. You will hear when it ends. You can keep sending messages "
+        "meanwhile. Send \"stop\" to end the command too.",
+    "제미나이를 강제로 껐어요. 뒤에서 돌리던 명령은 컴퓨터에 남아 있을 수 있어요.":
+        "Gemini was forced to close. Commands it ran in the background may still be running on your computer.",
+    "제미나이가 멈췄는지 확인하지 못했어요. 컴퓨터를 확인해 주세요.":
+        "Could not confirm that Gemini stopped. Please check your computer.",
+    "이 종류는 제미나이에 보낼 수 없어요.": "This kind of message cannot be sent to Gemini.",
+    "제미나이에는 하나에 20MB, 모두 30MB 까지 붙일 수 있어요. 줄이거나 나눠서 보내 주세요.":
+        "Gemini takes up to 20 MB per attachment and 30 MB in total. Make it smaller or send it in parts.",
+    "이 음성 형식은 못 읽어요. 메신저에서 바로 녹음하거나 MP3 로 보내 주세요.":
+        "This audio format cannot be read. Record it in the messenger, or send an MP3.",
+    "음성으로 보낸 말이에요. 듣고 답해 주세요.": "This is a voice message. Listen to it and answer.",
+
+    # tools/gemini_ask.py
+    "무엇을 허락하는지 다 보이지 않아서 여기서는 거절만 할 수 있어요. 꼭 필요하면 컴퓨터의 그 폴더에서 agy -c 를 켜서 시켜 주세요.":
+        "What it asks for cannot be shown in full, so you can only deny it here. If you need it, start agy -c in that "
+        "folder on your computer and ask there.",
+    "꼭 있어야 할 값(명령, 파일 이름, 내용)이 오지 않았어요.": "A value it needs (the command, file name or content) did not come.",
+    "보여 주지 않은 값이 있어요: %s.": "Some values are not shown: %s.",
+    "무엇을 하려는지 읽지 못했어요.": "Could not read what it wants to do.",
+    "숫자로 답해 주세요.": "Please answer with a number.",
+    "예": "Yes",
+    "아니요": "No",
+    "폴더": "Folder",
+    "쓸 파일": "File to write",
+    "덮어쓰기": "Overwrite",
+    "바꿀 글": "Text to replace",
+    "새 글": "New text",
+    "도구:\n": "Tool:\n",
+
+    # setup/gemini_folder.py
+    "제미나이 (Google Antigravity CLI)": "Gemini (Google Antigravity CLI)",
+    "제미나이": "Gemini",
+    "제미나이가": "Gemini",
+    "제미나이를": "Gemini",
+    "제미나이는 글이 올 때마다 저절로 켜져요.": "Gemini starts by itself each time you send a message.",
+    "제미나이(Antigravity CLI)를 찾지 못했어요. 이렇게 한 뒤 setup 을 다시 해 주세요.\n\n"
+    "  1. curl -fsSL https://antigravity.google/cli/install.sh | bash\n"
+    "  2. agy login 을 치고 브라우저에서 구글 계정으로 로그인":
+        "Gemini (Antigravity CLI) was not found. Do this, then run setup again.\n\n"
+        "  1. curl -fsSL https://antigravity.google/cli/install.sh | bash\n"
+        "  2. Type agy login and sign in with your Google account in the browser",
+    "무료 계정은 처음에 대화를 구글의 제품과 AI 개선에 쓰게 되어 있고, 구글의 직원이 볼 수 있어요.\n"
+    "끄려면 터미널에서 agy 를 켜고 /config 를 친 뒤 Enable Telemetry 를 off 로 바꿔요.":
+        "On a free account, your chats are used to improve Google's products and AI by default, and Google staff may "
+        "see them.\n"
+        "To turn this off, start agy in a terminal, type /config, and set Enable Telemetry to off.",
+    "제미나이는 고른 폴더 안의 파일을 묻지 않고 읽어요. 믿는 폴더만 골라 주세요.":
+        "Gemini reads files in the folder you pick without asking. Pick only a folder you trust.",
+    "로그인돼 있어요. 일할 폴더: %s": "Signed in. Work folder: %s",
+    "일할 폴더 (그냥 엔터면 %s): ": "Work folder (press Enter for %s): ",
+    "그 폴더는 없어요. 다시 적어 주세요.": "That folder does not exist. Please type it again.",
 }

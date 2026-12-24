@@ -105,12 +105,17 @@ class Transcript:
         self._offset += done
         return records
 
-    def agent_calls(self) -> List[Call]:
-        """하위 에이전트들이 부르고 아직 결과가 없는 도구. 에이전트마다 기록 파일이 따로 있다."""
+    def agent_calls(self) -> Tuple[List[Call], bool]:
+        """하위 에이전트들이 부르고 아직 결과가 없는 도구와, 답을 받는 중이라 아직 적지 않은 에이전트가 있는가.
+
+        에이전트마다 기록 파일이 따로 있다. 클로드는 답을 끝까지 받은 뒤에야 그 안의 도구 호출을 적는다.
+        """
         path = self._find()
         calls: List[Call] = []
+        writing = False
         for log in sorted(path.with_suffix("").glob("subagents/**/*.jsonl")) if path is not None else ():
             waiting: Dict[Any, Call] = {}
+            last = ""
             try:
                 lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
             except OSError:
@@ -121,13 +126,15 @@ class Transcript:
                 except ValueError:
                     continue
                 message = record.get("message") if isinstance(record, dict) else None
+                last = str(record.get("type")) if isinstance(message, dict) else last
                 for block in _blocks(message) if isinstance(message, dict) else ():
                     if block.get("type") == "tool_use":
                         waiting[block.get("id")] = _call(block, record)
                     elif block.get("type") == "tool_result":
                         waiting.pop(block.get("tool_use_id"), None)
             calls += waiting.values()
-        return calls
+            writing = writing or last == "user" and not waiting
+        return calls, writing
 
     def _find(self) -> Optional[Path]:
         """작업 폴더가 바뀌면 클로드가 기록을 다른 프로젝트 폴더로 옮긴다."""

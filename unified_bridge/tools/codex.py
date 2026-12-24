@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, Optional, Sequence, Tuple
 
+from ..feedback import stuck
 from ..invisible import has_odd_space, mark_odd_spaces
 from ..language import tr
 from ..ports import ALREADY_ENDED, ToolBusy, ToolRefused
@@ -60,7 +61,7 @@ from .tmux_tool import FOLDER_CHANGED_TEXT, TmuxTool, Window, anywhere, with_att
 log = logging.getLogger("unified_bridge.codex")
 
 GONE_TEXT = "코덱스 창이 닫혔거나 코덱스가 꺼졌어요. 컴퓨터를 확인해 주세요."
-UNVERIFIED_TEXT = "코덱스 창의 상태를 확인하지 못했어요. 컴퓨터를 확인해 주세요."
+UNVERIFIED_TEXT = stuck("코덱스 창의 상태를 확인하지 못했어요. 컴퓨터를 확인해 주세요.")
 FAILED_TEXT = "코덱스가 답하다가 오류를 냈어요. 컴퓨터 화면을 확인해 주세요."
 LIMIT_TEXT = "코덱스의 사용 한도를 다 써서 답을 받지 못했어요. 한도가 풀린 뒤에 다시 보내 주세요."
 INTERRUPTED_TEXT = "컴퓨터에서 작업을 멈췄어요."
@@ -68,10 +69,10 @@ REJECTED_TEXT = "거절했어요. 코덱스가 하던 일을 멈췄어요."
 STOPPED_LATE_TEXT = "하던 일이 이제 멈췄어요."
 COMMANDS_LEFT_TEXT = "코덱스가 띄운 명령은 컴퓨터에서 아직 돌고 있어요. 끄려면 코덱스 창에 /stop 을 치세요."
 REPLACED_TEXT = "컴퓨터에서 다른 글을 넣어서 이 글의 답을 받지 못했어요. 컴퓨터 화면을 확인해 주세요."
-STOPPED_TEXT = "코덱스가 답을 남기지 않고 멈췄어요. 컴퓨터 화면을 확인해 주세요."
-UNREAD_ANSWER_TEXT = "코덱스의 대화 기록을 찾지 못해서 답을 읽지 못했어요. 컴퓨터 화면을 확인해 주세요."
+STOPPED_TEXT = stuck("코덱스가 답을 남기지 않고 멈췄어요. 컴퓨터 화면을 확인해 주세요.")
+UNREAD_ANSWER_TEXT = stuck("코덱스의 대화 기록을 찾지 못해서 답을 읽지 못했어요. 컴퓨터 화면을 확인해 주세요.")
 # 보기가 없는 질문에는 뼈대가 「컴퓨터에서 답해 주세요」를 붙인다.
-UNREAD_QUESTION_TEXT = "코덱스가 물어보고 있어요. 질문을 읽지 못했어요."
+UNREAD_QUESTION_TEXT = stuck("코덱스가 물어보고 있어요. 질문을 읽지 못했어요.")
 PERMIT_TEXT = "도구를 이번 한 번 써도 되는지 물어봐요."
 CLIPPED_COMMAND_TEXT = "명령이 길거나 안 보이는 글자가 있어서 다 보이지 않아요. 컴퓨터에서 확인하고 허락해 주세요."
 UNMATCHED_TEXT = "명령과 실행할 폴더를 기록에서 확인하지 못했어요. 컴퓨터에서 확인하고 허락해 주세요."

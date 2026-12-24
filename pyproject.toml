@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "unified-bridge"
-version = "0.0.1"
+version = "0.1.0"
 description = "Use the AI tools on your own computer from a messenger."
 readme = "README.md"
 requires-python = ">=3.9"

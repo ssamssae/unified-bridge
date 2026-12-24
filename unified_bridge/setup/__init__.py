@@ -14,6 +14,7 @@ from ..messengers.telegram import API_BASE
 from ..ports import ToolAdapter, ToolRefused
 from ..tools.claude import ClaudeTool
 from ..tools.codex import CodexTool
+from ..tools.gemini import GeminiTool
 from ..tools.grok_build import GrokBuildTool
 from ..tools.local_model import DEFAULT_LMSTUDIO_URL, DEFAULT_OLLAMA_URL, LocalModelTool
 from ..tools.tmux_tool import anywhere
@@ -35,7 +36,9 @@ TOOLS = (
     Part("codex", "Codex", True),
     Part("grok", "그록 빌드 (Grok Build)", True),
     Part("local", "로컬 모델", True),
+    Part("gemini", "제미나이 (Google Antigravity CLI)", True),
 )
+WINDOWLESS = ("local", "gemini")  # tmux 창이 없는 도구
 MESSENGERS = (
     Part("telegram", "텔레그램", True),
     Part("slack", "슬랙", True),
@@ -75,6 +78,7 @@ class Env:
     ps: Tuple[str, ...] = ("ps",)
     lsof: Tuple[str, ...] = ("lsof",)  # 맥에서 옛 커서가 연 파일을 볼 때 쓴다
     proc_dir: Path = Path("/proc")  # 리눅스는 여기서 본다
+    agy: Tuple[str, ...] = ()  # 제미나이를 켜는 명령. 비어 있으면 찾는다
     ollama: str = DEFAULT_OLLAMA_URL
     lmstudio: str = DEFAULT_LMSTUDIO_URL
     language: str = field(default_factory=of_computer)  # 고른 적이 없을 때 쓸 언어
@@ -89,10 +93,12 @@ class Env:
         return self.platform.startswith("win")
 
     def tool(self, tool_id: str, target: str, folder: Callable[[], str] = anywhere) -> ToolAdapter:
-        """target 은 config.json 의 agent_session. tmux 대상 창이나, 로컬 모델이면 「서버 주소 모델」이다.
+        """target 은 config.json 의 agent_session. tmux 대상 창이나, 로컬 모델이면 「서버 주소 모델」, 제미나이면 폴더다.
 
         folder 가 폴더를 주면 그 폴더에서 켠 AI 에만 붙는다.
         """
+        if tool_id == "gemini":
+            return GeminiTool(target, home=self.home, command=self.agy)
         if tool_id == "local":
             try:
                 server, address, model = target.split(" ", 2)

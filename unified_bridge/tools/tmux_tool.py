@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple, Type
 
+from ..feedback import stuck
 from ..language import tr
 from ..ports import ToolRefused
 from ..types import QuestionResult, Turn
@@ -21,7 +22,7 @@ from .terminal_text import clean
 _ATTACHMENT_LINES = {"photo": '[사진: "%s"%s]', "file": '[파일: "%s"%s]', "voice": '[음성: "%s"%s]'}
 
 # 뒤에는 뼈대가 「컴퓨터에서 답해 주세요」를 붙인다.
-UNKNOWN_TEXT = "컴퓨터의 AI 창에 모르는 화면이 떠 있어서 더 읽지 못하고 있어요. 무언가를 묻는 화면일 수 있어요."
+UNKNOWN_TEXT = stuck("컴퓨터의 AI 창에 모르는 화면이 떠 있어서 더 읽지 못하고 있어요. 무언가를 묻는 화면일 수 있어요.")
 UNKNOWN_SECONDS = 30.0  # 다시 그리는 중이거나 사람이 잠깐 연 화면으로 볼 때까지
 FOLDER_CHANGED_TEXT = (
     "연결한 창의 자리에 다른 폴더의 AI 가 떠 있어서 붙지 않았어요. 연결할 때와 같은 폴더에서 AI 를 켜 주세요. "

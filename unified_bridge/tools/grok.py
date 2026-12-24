@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, FrozenSet, Optional, Sequence, Tuple
 
+from ..feedback import stuck
 from ..language import tr
 from ..ports import ToolBusy, ToolRefused
 from ..types import (
@@ -45,15 +46,15 @@ from .waiting import GROK, ChatStore
 log = logging.getLogger("unified_bridge.grok")
 
 GONE_TEXT = "그록 창이 닫혔거나 그록이 꺼졌어요. 컴퓨터를 확인해 주세요."
-UNVERIFIED_TEXT = "그록 창의 상태를 확인하지 못했어요. 컴퓨터를 확인해 주세요."
+UNVERIFIED_TEXT = stuck("그록 창의 상태를 확인하지 못했어요. 컴퓨터를 확인해 주세요.")
 FAILED_TEXT = "그록이 답하다가 오류를 냈어요. 컴퓨터 화면을 확인해 주세요."
 INTERRUPTED_TEXT = "컴퓨터에서 작업을 멈췄어요."
 REPLACED_TEXT = "컴퓨터에서 다른 글이나 새 대화를 넣어서 이 글의 답을 받지 못했어요. 컴퓨터 화면을 확인해 주세요."
 REJECTED_TEXT = "거절했어요. 그록이 하던 일을 멈췄어요."
-STOPPED_TEXT = "그록이 답을 남기지 않고 멈췄어요. 컴퓨터 화면을 확인해 주세요."
+STOPPED_TEXT = stuck("그록이 답을 남기지 않고 멈췄어요. 컴퓨터 화면을 확인해 주세요.")
 # 아래 둘에는 뼈대가 「컴퓨터에서 답해 주세요」를 붙인다.
 APPROVAL_TEXT = "그록이 컴퓨터 화면에서 허가를 기다려요."
-UNREAD_QUESTION_TEXT = "그록이 물어보고 있어요. 질문을 읽지 못했어요."
+UNREAD_QUESTION_TEXT = stuck("그록이 물어보고 있어요. 질문을 읽지 못했어요.")
 
 # 까닭 코드마다 사용자에게 보일 문구. 여기 없는 코드에는 뼈대의 문구가 나간다.
 REFUSALS = {
@@ -62,7 +63,7 @@ REFUSALS = {
     "bad_attachment_path": "파일을 저장한 곳의 이름 때문에 그록에 전달하지 못했어요.",
     "grok_not_in_window": GONE_TEXT,
     "folder_changed": FOLDER_CHANGED_TEXT,
-    "session_unknown": "그록의 대화 기록을 찾지 못해서 전달하지 않았어요. 컴퓨터를 확인해 주세요.",
+    "session_unknown": stuck("그록의 대화 기록을 찾지 못해서 전달하지 않았어요. 컴퓨터를 확인해 주세요."),
     "paste_unconfirmed": "글이 그록 입력칸에 들어갔는지 확인하지 못해서 보내지 않았어요. 컴퓨터 화면을 확인해 주세요.",
     "clipboard_image": "컴퓨터에 복사해 둔 사진이 글에 같이 붙어서 보내지 않았어요. 컴퓨터에서 다른 글자를 복사한 뒤 다시 보내 주세요.",
     "landing_unconfirmed": "그록이 글을 받았는지 확인하지 못했어요. 다시 보내기 전에 컴퓨터 화면을 확인해 주세요.",

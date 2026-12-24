@@ -22,8 +22,9 @@ from ..language import tr
 from ..ports import MessengerPort, ToolAdapter, ToolRefused
 from ..state import ensure_private_dir
 from ..types import Capabilities, Choice, Inbound, Outbound, Result, ToolResult, Turn
-from . import Env, SetupError
+from . import WINDOWLESS, Env, SetupError
 from .accounts import ACCOUNTS
+from .gemini_folder import why_not
 from .old_bridges import refuse_if_running
 from .pairing import Reply
 from .runner import _START_ERRORS, connect
@@ -150,8 +151,11 @@ class _Service:
         """한 번 켠다. 밖에서 끌 때까지 돌아오지 않는다. SetupError 는 고쳐야 풀리는 일이다."""
         config, tokens = self._store.load(self._combo), self._store.tokens(self._combo)
         tool = self._env.tool(config.tool, config.agent_session, lambda: self._store.load(self._combo).folder)
-        if config.tool != "local":
+        if config.tool not in WINDOWLESS:
             tool = WaitingTool(tool, absent(config.tool))
+        trouble = why_not(self._env, config.agent_session) if config.tool == "gemini" else ""
+        if trouble:  # 폴더가 나중에 이어지는 디스크에 있을 수 있다
+            raise _Later(trouble, counts=True)
         try:
             refuse_if_running(self._env, self._combo, tokens)
         except SetupError as exc:

@@ -2,7 +2,7 @@
 
 [한국어](files.md)
 
-This works in the three Claude combinations (`claude-telegram`, `claude-slack`, `claude-discord`), the three Codex combinations (`codex-telegram`, `codex-slack`, `codex-discord`) and the three Grok Build combinations (`grok-telegram`, `grok-slack`, `grok-discord`). There is nothing to set up, but a Slack app needs the `files:write` scope. See the [Slack guide](slack.en.md).
+This works in the three Claude combinations (`claude-telegram`, `claude-slack`, `claude-discord`), the three Codex combinations (`codex-telegram`, `codex-slack`, `codex-discord`), the three Grok Build combinations (`grok-telegram`, `grok-slack`, `grok-discord`) and the three Gemini combinations (`gemini-telegram`, `gemini-slack`, `gemini-discord`). There is nothing to set up, but a Slack app needs the `files:write` scope. See the [Slack guide](slack.en.md).
 
 ## How to use it
 

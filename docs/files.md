@@ -1,6 +1,6 @@
 # AI 가 만든 파일 받기
 
-클로드 조합 셋(`claude-telegram`, `claude-slack`, `claude-discord`), 코덱스 조합 셋(`codex-telegram`, `codex-slack`, `codex-discord`), 그록 빌드 조합 셋(`grok-telegram`, `grok-slack`, `grok-discord`)에서 된다. 따로 설정할 것은 없다. 슬랙은 앱에 `files:write` 권한이 있어야 한다. [슬랙 안내](slack.md)를 본다.
+클로드 조합 셋(`claude-telegram`, `claude-slack`, `claude-discord`), 코덱스 조합 셋(`codex-telegram`, `codex-slack`, `codex-discord`), 그록 빌드 조합 셋(`grok-telegram`, `grok-slack`, `grok-discord`), 제미나이 조합 셋(`gemini-telegram`, `gemini-slack`, `gemini-discord`)에서 된다. 따로 설정할 것은 없다. 슬랙은 앱에 `files:write` 권한이 있어야 한다. [슬랙 안내](slack.md)를 본다.
 
 ## 쓰는 법
 

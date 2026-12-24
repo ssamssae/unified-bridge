@@ -16,8 +16,9 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from ..feedback import on_wsl
 from ..language import tr
-from . import Env, SetupError, confirm, say
+from . import WINDOWLESS, Env, SetupError, confirm, say
 from .local_server import outside_note
 from .old_bridges import refuse_if_running
 from .serve import BY_HAND, STOPPED, read_note
@@ -59,11 +60,11 @@ def install(env: Env, store: Store, combo: str, program: str) -> int:
     manager.check()
     config = store.load(combo)
     refuse_if_running(env, combo, store.tokens(combo))
-    if config.tool != "local" and shutil.which(env.tmux[0]) is None:
+    if config.tool not in WINDOWLESS and shutil.which(env.tmux[0]) is None:
         raise SetupError(tr(TMUX_MISSING))
     _check_program(env)
     window = _ask_window(env, config)
-    content = manager.content(combo, _command(env, combo, window), _environment(env))  # 적을 수 없으면 여기서 멈춘다
+    content = manager.content(combo, _command(env, combo, window), _environment(env, config.tool))  # 적을 수 없으면 여기서 멈춘다
 
     if manager.registered(combo) or manager.active(combo):
         manager.stop(combo)
@@ -126,7 +127,7 @@ def dry_run(env: Env, combos: Sequence[str]) -> int:
     for combo in combos:
         say(tr("# 보여 주기만 해요. 파일을 만들지도 등록하지도 않았어요."))
         say(tr("# 등록할 자리: %s\n") % manager.path(combo))
-        say(manager.content(combo, _command(env, combo, ()), _environment(env)))
+        say(manager.content(combo, _command(env, combo, ()), _environment(env, tool_of(combo))))
     return 0
 
 
@@ -164,6 +165,8 @@ def _window_line(env: Env, config: Config) -> str:
     if config.tool == "local":
         note = outside_note(config.agent_session)
         return tr("로컬 모델 서버는 따로 켜 둬야 해요.") + ("\n   " + note if note else "")
+    if config.tool == "gemini":
+        return tr("제미나이는 글이 올 때마다 저절로 켜져요.")
     capabilities, reason = look(env, config.tool, config.agent_session, config.folder)
     words, place = words_of(config.tool), config.agent_session.lstrip("=")
     if capabilities:
@@ -181,12 +184,17 @@ def _command(env: Env, combo: str, window: Sequence[str]) -> List[str]:
     return [*_program(env), "service", "run", combo, *(("--", *window) if window else ())]
 
 
-def _environment(env: Env) -> Dict[str, str]:
-    """서비스는 터미널의 설정을 물려받지 않는다. 지금 찾은 tmux 의 폴더를 PATH 의 앞에 둔다."""
+def _environment(env: Env, tool: str = "") -> Dict[str, str]:
+    """서비스는 터미널의 설정을 물려받지 않는다. 지금 찾은 tmux 의 폴더를 PATH 의 앞에 둔다.
+
+    제미나이는 브릿지가 켜서 브릿지의 PATH 로 명령을 돌린다. 지금 터미널의 것을 같이 적는다.
+    """
     import pwd  # 윈도에는 없다
 
     found = [shutil.which(command[0]) for command in (env.tmux, env.ps, env.lsof)]
     folders = [os.path.dirname(os.path.abspath(path)) for path in found if path]
+    if tool == "gemini":
+        folders += [folder for folder in os.environ.get("PATH", "").split(":") if os.path.isabs(folder)]
     environment = {"PATH": ":".join(dict.fromkeys((*folders, *_SYSTEM_PATH)))}
     environment.update((name, os.environ[name]) for name in _KEPT if os.environ.get(name))
     if str(env.home) != pwd.getpwuid(os.getuid()).pw_dir:
@@ -222,7 +230,7 @@ def _write(path: Path, content: str) -> None:
 
 def _ask_window(env: Env, config: Config) -> Tuple[str, ...]:
     """고르면 창을 켜는 명령을 준다. 창이 지금 떠 있어야 어느 폴더에서 켤지 안다."""
-    if config.tool == "local" or not look(env, config.tool, config.agent_session, config.folder)[0]:
+    if config.tool in WINDOWLESS or not look(env, config.tool, config.agent_session, config.folder)[0]:
         return ()
     command = _window_command(env, config)
     if not command:
@@ -402,11 +410,7 @@ class _Systemd(_Manager):
 
     def __init__(self, env: Env) -> None:
         super().__init__(env)
-        try:
-            version = (env.proc_dir / "version").read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            version = ""
-        self._wsl = "microsoft" in version.lower()
+        self._wsl = on_wsl(env.proc_dir)
         if self._wsl:
             self.about = tr("""WSL 은 윈도를 켠 뒤 리눅스 창을 한 번 열어야 켜져요. 창을 모두 닫으면 조금 뒤에 WSL 과 함께 꺼질 수 있어요.
 켜져 있는 동안 브릿지가 죽으면 다시 켜져요.""")

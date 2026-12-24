@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
+from ..feedback import stuck
 from ..language import tr
 from ..ports import ToolBusy, ToolRefused
 from ..types import (
@@ -48,15 +49,15 @@ from .waiting import CURSOR, ChatStore
 log = logging.getLogger("unified_bridge.cursor")
 
 GONE_TEXT = "커서 창이 닫혔거나 커서가 꺼졌어요. 컴퓨터를 확인해 주세요."
-UNVERIFIED_TEXT = "커서 창의 상태를 확인하지 못했어요. 컴퓨터를 확인해 주세요."
+UNVERIFIED_TEXT = stuck("커서 창의 상태를 확인하지 못했어요. 컴퓨터를 확인해 주세요.")
 FAILED_TEXT = "커서가 답하다가 오류를 냈어요. 컴퓨터 화면을 확인해 주세요."
 INTERRUPTED_TEXT = "컴퓨터에서 작업을 멈췄어요."
 REPLACED_TEXT = "컴퓨터에서 다른 글이나 새 대화를 넣어서 이 글의 답을 받지 못했어요. 컴퓨터 화면을 확인해 주세요."
-STOPPED_TEXT = "커서가 답을 남기지 않고 멈췄어요. 컴퓨터 화면을 확인해 주세요."
-UNREAD_ANSWER_TEXT = "커서의 대화 기록을 찾지 못해서 답을 읽지 못했어요. 컴퓨터 화면을 확인해 주세요."
+STOPPED_TEXT = stuck("커서가 답을 남기지 않고 멈췄어요. 컴퓨터 화면을 확인해 주세요.")
+UNREAD_ANSWER_TEXT = stuck("커서의 대화 기록을 찾지 못해서 답을 읽지 못했어요. 컴퓨터 화면을 확인해 주세요.")
 # 아래 둘에는 뼈대가 「컴퓨터에서 답해 주세요」를 붙인다.
 APPROVAL_TEXT = "커서가 컴퓨터 화면에서 허가를 기다려요."
-UNREAD_QUESTION_TEXT = "커서가 물어보고 있어요. 질문을 읽지 못했어요."
+UNREAD_QUESTION_TEXT = stuck("커서가 물어보고 있어요. 질문을 읽지 못했어요.")
 
 # 까닭 코드마다 사용자에게 보일 문구. 여기 없는 코드에는 뼈대의 문구가 나간다.
 REFUSALS = {
@@ -67,7 +68,7 @@ REFUSALS = {
     "folder_changed": FOLDER_CHANGED_TEXT,
     "grok_in_window": "이 창은 이름만 커서이고 실제로는 그록 빌드가 돌고 있어서 글을 넣지 않았어요. 다시 보내 주세요.",
     "program_unverified": "이 창에서 도는 프로그램이 그록 빌드나 커서인지 확인하지 못해서 붙지 않았어요. 컴퓨터를 확인해 주세요.",
-    "session_unknown": "커서의 대화 기록을 찾지 못해서 전달하지 않았어요. 컴퓨터를 확인해 주세요.",
+    "session_unknown": stuck("커서의 대화 기록을 찾지 못해서 전달하지 않았어요. 컴퓨터를 확인해 주세요."),
     "paste_unconfirmed": "글이 커서 입력칸에 들어갔는지 확인하지 못해서 보내지 않았어요. 컴퓨터 화면을 확인해 주세요.",
     "landing_unconfirmed": "커서가 글을 받았는지 확인하지 못했어요. 다시 보내기 전에 컴퓨터 화면을 확인해 주세요.",
     **CARD_REFUSALS,

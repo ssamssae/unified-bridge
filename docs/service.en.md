@@ -24,6 +24,7 @@ The bridge types into the tmux window where the AI is running. That window is go
 - If you start the AI in a tmux session with the same name as during setup, it connects again by itself. You do not have to restart the bridge.
 - When you register, it asks whether to open the window as well. It shows the exact command and writes it into the registered file only if you answer `y`. It does not ask if the window is not open or is not the first window of its session.
 - A local model has no window, so it works right away. Set up the Ollama or LM Studio server to start on its own separately.
+- Gemini has no window either, so it works right away. Commands that Gemini runs use the `PATH` from when you registered. After you install a new tool, type `service install` again.
 
 ## When it stops
 

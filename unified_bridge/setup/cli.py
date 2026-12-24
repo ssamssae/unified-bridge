@@ -8,6 +8,7 @@ import sys
 from typing import List, Optional, Sequence, Tuple
 
 from .. import language
+from ..feedback import link
 from ..language import tr
 from . import OLD_COMBOS, READY_COMBOS, Env, SetupError, confirm, say, service
 from .accounts import ACCOUNTS
@@ -25,6 +26,7 @@ USAGE = """통합 브릿지 — 내 컴퓨터의 AI 도구를 메신저에서 �
   {0} run <조합>                  브릿지 켜기. Ctrl+C 로 끕니다
   {0} doctor [조합]               상태 확인
   {0} list                        설치한 조합 보기
+  {0} feedback [조합]             안 되는 것을 알리는 글 칸의 주소
   {0} remove <조합>               조합이 만든 파일 지우기
   {0} service install <조합>      로그인할 때 저절로 켜기
   {0} service uninstall <조합>    저절로 켜기를 끄고 지우기
@@ -33,6 +35,8 @@ USAGE = """통합 브릿지 — 내 컴퓨터의 AI 도구를 메신저에서 �
 
 지금 되는 조합: {1}"""
 
+FEEDBACK = """안 되는 것이나 바라는 것을 아래의 글 칸에 적어 주세요. 브라우저에서 열고, 로그인은 하지 않아요.
+주소에는 브릿지의 판, AI, 메신저, 컴퓨터의 종류만 들어 있어요."""
 BAD_COMMAND = "모르는 명령이거나 인자가 맞지 않아요."
 NONE_INSTALLED = "설치한 조합이 없어요. unified-bridge setup 으로 먼저 설치해 주세요."
 NOT_INSTALLED = "설치하지 않은 조합이에요. unified-bridge list 로 설치한 조합을 볼 수 있어요."
@@ -73,6 +77,7 @@ def _dispatch(args: List[str], env: Env, store: Store) -> int:
         say(tr(USAGE).format(_program(), ", ".join(READY_COMBOS)))
         return 0
     shape = {"setup": (0, 0), "import": (0, 0), "list": (0, 0), "run": (1, 1), "remove": (1, 1), "doctor": (0, 1),
+             "feedback": (0, 1),
              "service": (0, 1) if dry_run else (1, 0), "service install": (1, 1), "service uninstall": (1, 1),
              "service status": (0, 1), "service run": (1, 1)}
     least, most = shape.get(command, (1, 0))
@@ -100,6 +105,10 @@ def _dispatch(args: List[str], env: Env, store: Store) -> int:
     if command == "service uninstall":  # 설정을 먼저 지웠어도 할 수 있어야 한다
         return service.uninstall(env, store, rest[0])
     combos = rest or store.combos()
+    if command == "feedback":  # 설치를 못 한 사람도 쓴다
+        say(tr(FEEDBACK))
+        say(link(combos[0] if len(combos) == 1 else "", env.platform, env.proc_dir))
+        return 0
     if not combos:
         say(tr(NONE_INSTALLED))
         return 0 if command == "list" else 1

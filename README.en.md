@@ -8,7 +8,7 @@ Talk to the AI tool on your own computer from a messenger on your phone. You con
 
 ## What works
 
-**All twelve combinations have been used end to end with a real account and a real AI** (2026-12-23 and 24). They may fail on a system other than the one in the "Used on" column. We used Codex 0.180.0 (free ChatGPT account), Grok Build 2.0.25, and exaone3.5:7.8b on Ollama. We used the old Cursor CLI 2026.12.04 with all three messengers on Ubuntu 24.04 (WSL). LM Studio was tested only against a fake server.
+**All fifteen combinations have been used end to end with a real account and a real AI** (2026-12-23 and 24). They may fail on a system other than the one in the "Used on" column. We used Codex 0.180.0 (free ChatGPT account), Grok Build 2.0.25, exaone3.5:7.8b on Ollama, and for Gemini the Antigravity CLI 1.6.3 (free Google account). We used the old Cursor CLI 2026.12.04 with all three messengers on Ubuntu 24.04 (WSL). LM Studio was tested only against a fake server.
 
 Every combination is built to send text and receive the answer. The rest depends on the combination.
 
@@ -26,26 +26,35 @@ Every combination is built to send text and receive the answer. The rest depends
 | `local-telegram` | ✅ | no questions | ✅ | macOS |
 | `local-slack` | ✅ | no questions | ✅ | macOS |
 | `local-discord` | ✅ | no questions | ✅ | macOS |
+| `gemini-telegram` | ✅ | ✅ | ✅ | macOS |
+| `gemini-slack` | ✅ | ✅ | ✅ | macOS |
+| `gemini-discord` | ✅ | ✅ | ✅ | macOS |
 
-`claude` is Claude Code, `codex` is the Codex CLI, `grok` is Grok Build, and `local` is Ollama or LM Studio on this computer.
+`claude` is Claude Code, `codex` is the Codex CLI, `grok` is Grok Build, `local` is Ollama or LM Studio on this computer, and `gemini` is Google's Antigravity CLI (`agy`).
 
 You answer questions from Claude, Codex and Grok Build with buttons or text in the messenger. When they ask to use a tool, you see the exact command, file name or web address and pick **Allow once** or **Deny**. "Always allow" can only be picked on the computer. All three stop their work when you deny. For the old Grok CLI 1.0, Grok Build commands over 1,500 characters, MCP tools in Grok Build and permission windows we do not know, you only get a notice.
 
-With Claude you can allow commands, editing, writing and reading files, reading and searching the web, MCP tools and plans (2.1.357). You also see the change itself and the folder a command runs in. If it is too long to show in full, you can only deny it. The details are in [docs/permit.en.md](docs/permit.en.md).
+**The AI does not always ask.** All three may start in a mode that reviews commands by itself. The AI then runs what it considers safe without asking, and no card comes to the messenger. The bridge only passes on what the AI asks. [If it goes ahead without asking](docs/permit.en.md#if-it-goes-ahead-without-asking) shows how to make it ask you.
 
-When Grok Build wants to change a file, you see the new text. If it is over 1,500 characters or has characters that do not show, you see only the start and can only deny it. If the bridge cannot read the change, you can only deny it too.
+When Claude asks, you can allow commands, editing, writing and reading files, reading and searching the web, MCP tools and plans (2.1.357). You also see the change itself and the folder a command runs in. If it is too long to show in full, you can only deny it. The details are in [docs/permit.en.md](docs/permit.en.md).
 
-When Codex wants to change files, you see the change itself. If the command or the change is too long to show in full, or we cannot confirm the command and its folder in Codex's own record, you can only deny it. On Ubuntu, Codex was tested only with a fake model.
+When Grok Build asks to change a file, you see the new text. If it is over 1,500 characters or has characters that do not show, you see only the start and can only deny it. If the bridge cannot read the change, you can only deny it too.
 
-In Slack the indicator is a line under your message saying that the app is working. Photos, files and voice in Slack and Discord have been used with `claude` and `local`, and photos and text files also with `codex` and `grok`. In Telegram we sent a photo and a text file from the Windows desktop app through all four combinations and got correct answers (2026-12-24).
+When Codex asks to change files, you see the change itself. If the command or the change is too long to show in full, or we cannot confirm the command and its folder in Codex's own record, you can only deny it. On Ubuntu, Codex was tested only with a fake model.
 
-`claude-telegram`, `local-telegram` and the three Grok combinations also understood voice. We attached a recorded audio file; we have not tried a message recorded with the microphone button. Claude and Grok use a speech-to-text tool (whisper-cli) if this computer has one, and ask for permission each time. `codex` receives a voice file but could not tell what was said.
+In Slack the indicator is a line under your message saying that the app is working. Photos, files and voice in Slack and Discord have been used with `claude` and `local`, and photos and text files also with `codex` and `grok`. In Telegram we sent a photo and a text file from the Windows desktop app through all five combinations and got correct answers (2026-12-24).
+
+`claude-telegram`, `local-telegram` and the three Grok combinations also understood voice. We attached a recorded audio file; we have not tried a message recorded with the microphone button. Claude and Grok use a speech-to-text tool (whisper-cli) if this computer has one. In a mode that asks you, they ask for permission each time. `codex` receives a voice file but could not tell what was said.
+
+When Gemini asks for permission, you see the exact values the tool will get. If you deny, it leaves that step out and goes on. It sees photos and hears voice messages itself, so you need no speech-to-text tool. In all three combinations we sent a photo, an audio file with speech, a text file and a PDF and got correct answers. A free account works. On a free account your chats are used for Google's improvements by default, so turn that off first. The [Gemini guide](docs/gemini.en.md) says how to do that, what `agy` does without asking, and what we have not tried yet (Linux, messages recorded with the microphone button, running out of the allowance, automatic start).
 
 A local model sees photos only if it is a vision model. Voice messages are turned into text by a speech-to-text tool on this computer. Text files and Word (docx) files are read as text. For `local-telegram` we sent a photo, a file and voice from the Telegram app and got answers (qwen2.5vl:3b on Ollama, whisper-cli). What to install is in the [local model guide](docs/local.en.md).
 
-`claude`, `codex` and `grok` can also send you the files they make. The bridge asks "Send this file?" first, with the buttons **Send** and **Do not send**. The details are in [docs/files.en.md](docs/files.en.md).
+`claude`, `codex`, `grok` and `gemini` can also send you the files they make. The bridge asks "Send this file?" first, with the buttons **Send** and **Do not send**. The details are in [docs/files.en.md](docs/files.en.md).
 
-To stop what the AI is doing, send only `stop` (or `멈춰`, `그만`, `중지`). Mixed with other words it is an ordinary message. In Telegram `/stop` works too. The bridge shows the end of what was written so far. If the AI was waiting for an answer or a permission, that is declined. Files already changed stay changed. Commands that Claude, Codex or Grok Build runs in the background may keep running; the bridge then tells you. If other messages were waiting, it asks whether to continue or clear them. Until you press **Continue** they do not go in; only a new message does.
+To stop what the AI is doing, send only `stop` (or `멈춰`, `그만`, `중지`). Mixed with other words it is an ordinary message. In Telegram `/stop` works too. The bridge shows the end of what was written so far. If the AI was waiting for an answer or a permission, that is declined. Files already changed stay changed. Commands that Claude, Codex or Grok Build runs in the background may keep running; the bridge then tells you. Commands that Gemini runs end with it. If other messages were waiting, it asks whether to continue or clear them. Until you press **Continue** they do not go in; only a new message does.
+
+If something does not work, or you would like something, send the bot only `feedback` (or `피드백`, `/feedback`). You get the address of a form to write in. It does not go to the AI, and the work and any open question go on as they were. Mixed with other words it is an ordinary message. Slack does not give the bot messages that start with `/`, so put a space before `/feedback`.
 
 [Cursor was renamed to Grok Build](https://grok.com/news/cursor-is-now-grok-build) on November 30, 2026. The bridge also connects to a window with the old Cursor CLI. It looks at the program in the window, so pick Grok Build in the setup even if you start it with `cursor-agent` or `agent`. If you installed a combination that starts with `cursor-` before, it keeps working as it is.
 
@@ -55,10 +64,11 @@ To stop what the AI is doing, send only `stop` (or `멈춰`, `그만`, `중지`)
 
 - macOS, Linux, or WSL on Windows. Python 3.9 or later.
 - An internet connection while installing. `pip` downloads its build tool (setuptools). The bridge itself needs no other Python package.
-- `tmux`. You can skip it if you only use a local model.
+- `tmux`. You can skip it if you only use a local model or Gemini.
 - On Ubuntu and Debian, `sudo apt install python3-venv tmux` gives you both. With Homebrew on macOS, use `brew install tmux`.
 - The AI tool you want to use, installed on this computer. Start it once and finish logging in. The bridge does not log in for you.
 - Install Grok Build with `curl -fsSL https://x.ai/cli/unified/install.sh | bash`. The first time you type `grok`, a browser opens and you sign in there ([official guide](https://docs.grok.com/build/overview)).
+- For Gemini, install it and sign in with the two lines in the [Gemini guide](docs/gemini.en.md).
 - One bot in your messenger. See [Make a bot](#make-a-bot). Telegram is the shortest.
 
 ### 2. Start the AI
@@ -68,7 +78,7 @@ With `cd`, go to the folder the AI should work in. Then start Claude Code like t
     tmux new-session -s claude
     claude
 
-The first time, it asks whether you trust the folder. If you do, pick yes with the arrow keys. Pressing Enter right away can mean no and close the AI. Wait until you see the input box. Leave it running: press Ctrl+B, then D. For a local model, start the Ollama or LM Studio server and download one model.
+The first time, it asks whether you trust the folder. If you do, pick yes with the arrow keys. Pressing Enter right away can mean no and close the AI. Wait until you see the input box. Leave it running: press Ctrl+B, then D. For a local model, start the Ollama or LM Studio server and download one model. Do not start Gemini yourself. The bridge starts it when a message comes.
 
 ### 3. Install the bridge
 
@@ -88,7 +98,7 @@ The screen is in English unless your computer's language is Korean. To switch, t
 
 | Screen | What to do |
 | --- | --- |
-| `1/3` | Pick the AI by number: `1` Claude Code, `2` Codex, `3` Grok Build, `4` local model |
+| `1/3` | Pick the AI by number: `1` Claude Code, `2` Codex, `3` Grok Build, `4` local model, `5` Gemini (Google Antigravity CLI) |
 | `2/3` | Pick the messenger by number: `1` Telegram, `2` Slack, `3` Discord |
 | `3/3` | Paste the bot token and press Enter. Nothing is shown while you paste. Slack asks for the bot token (`xoxb-`) first, then the app token (`xapp-`) |
 | A code like `ABCD-2345` | Send it to your bot in a 1:1 chat from your phone. It works once, for 10 minutes. Whoever sends it becomes the registered person |
@@ -101,7 +111,7 @@ If you see more numbered choices, several AI windows or models are open: pick on
 
 Send your bot a message and the AI's answer comes back. The bridge stops when you close the terminal. To keep it running, start it inside `tmux new-session -s bridge`.
 
-If something fails, run `unified-bridge doctor` and look at the lines marked ❌. The full list of problems is in [docs/troubleshooting.en.md](docs/troubleshooting.en.md).
+If something fails, run `unified-bridge doctor` and look at the lines marked ❌. The full list of problems is in [docs/troubleshooting.en.md](docs/troubleshooting.en.md). If that does not help, write to us in the [feedback form](https://kangdaejong.com/bridge/feedback/). You do not sign in.
 
 ## Make a bot
 
@@ -143,6 +153,7 @@ Replace `claude-telegram` with the combination you installed.
 | `unified-bridge run claude-telegram` | Starts the bridge. Ctrl+C stops it |
 | `unified-bridge doctor` | Checks file permissions, tokens, the AI, and whether the bridge is running. ✅ is good, ❌ is not |
 | `unified-bridge list` | Shows the combinations you installed |
+| `unified-bridge feedback` | Shows the address of the form for telling us what does not work. It also works when the bot does not answer or nothing is installed yet |
 | `unified-bridge setup` | Installs another combination, or reinstalls one. Each combination needs its own bot |
 | `unified-bridge import --dry-run` | Shows whether settings from our older bridges can be copied. Changes nothing. [Guide, in Korean](docs/import.md) |
 | `unified-bridge service install claude-telegram` | Starts the bridge whenever you log in to the computer. If the AI window is missing, the bridge waits for it. [Details](docs/service.en.md) |
@@ -174,7 +185,9 @@ If you did step 3 before step 2, the tokens are still in `~/.config/unified-brid
 
 **Where your messages go.** Your messages and the AI's answers pass through the servers of the messenger you chose, even with a local model. With a cloud model in Ollama or LM Link in LM Studio, they also go to [a model outside this computer](docs/local.en.md#models-that-run-somewhere-else). Do not send anything that must not be stored there.
 
-**Which files stay on the computer.** The numbers of received messages and the files you sent are in `~/.local/state/unified-bridge/`. Removing a combination deletes its own. The bridge does not store your conversation, but the AI tool keeps its own record of it.
+**Does anything go to the makers on its own.** No. The address of the feedback form only holds the version of the bridge and the kind of AI, messenger and computer. Your messages, files, tokens, and the names of folders and accounts are not in it. When you open the address, those four go to our website. What you write goes only when you send it. The same address is added to messages about errors that are hard to solve yourself, once a day for each error.
+
+**Which files stay on the computer.** The numbers of received messages, the files you sent, and the dates when the feedback address was added to an error are in `~/.local/state/unified-bridge/`. Removing a combination deletes its own. The bridge does not store your conversation, but the AI tool keeps its own record of it.
 
 **You follow the messenger's rules for your own bot.** Slack and Discord have developer terms. Discord forbids training AI models on message content. If your AI has a setting that uses your chats for training, turn it off. [docs/discord.en.md](docs/discord.en.md) has more.
 

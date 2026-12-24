@@ -1,6 +1,6 @@
 """떠 있는 tmux 창 가운데 고른 AI 도구가 도는 곳을 찾는다. 창을 만들거나 글을 넣지 않는다.
 
-로컬 모델은 창이 없다. local_server.py 에 있다.
+로컬 모델과 제미나이는 창이 없다. local_server.py 와 gemini_folder.py 에 있다.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ WORDS = {
     "codex": Words("코덱스", "코덱스가", "코덱스를", "codex"),
     "grok": Words("그록 빌드", "그록 빌드가", "그록 빌드를", "grok", "cursor-agent"),
     "local": Words("로컬 모델", "로컬 모델이", "로컬 모델을"),
+    "gemini": Words("제미나이", "제미나이가", "제미나이를", "agy"),
 }
 WORDS["cursor"] = WORDS["grok"]  # 이름이 바뀌기 전에 설치한 조합
 

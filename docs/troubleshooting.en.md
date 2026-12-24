@@ -4,6 +4,8 @@
 
 First type `unified-bridge doctor`. The lines marked ❌ say what to do. Text in quotation marks is what you see on the screen or in the messenger.
 
+If your problem is not here, or the steps do not help, send the bot only `feedback`. You get the address of a form to write in. If the bot does not answer, type `unified-bridge feedback` in a terminal. If the command does not work either, open the [feedback form](https://kangdaejong.com/bridge/feedback/) directly.
+
 ## While installing
 
 | What you see | Why | What to do |
@@ -60,7 +62,9 @@ First type `unified-bridge doctor`. The lines marked ❌ say what to do. Text in
 | "The AI window on the computer shows a screen the bridge does not know" | The AI tool is a newer version with a different window, or a menu is open on the computer | Look at the AI window on the computer, and choose or close it |
 | "an AI in another folder is in the place of the window you chose" | You started the AI in another folder than at setup, or closed a window so that the next one took its place | Start the AI in the same folder. To use the folder it is in now, type `unified-bridge run <combination>` in a terminal and answer `y`. This also works when the bridge was started by autostart |
 | With the old Cursor, "typing" does not end after you deny a command | The bridge missed an empty box that came up late. The denied command did not run | Send `stop`. If it still does not end, look at the Cursor window on the computer |
+| "If this keeps happening, tell us here:" | The bridge could not read the AI window or its record, or it does not know the reason. It is added once a day for each error | First look at the AI window on the computer and send your message again. If it happens again, open the address and write what you were doing |
 | "Answer it on the computer." | This combination cannot answer that question from the messenger | Choose in the AI window on the computer |
+| It does things without asking for permission | The AI started in a mode that reviews commands by itself. The bridge only passes on what the AI asks | Change the mode in the AI window on the computer. [If it goes ahead without asking](permit.en.md#if-it-goes-ahead-without-asking) |
 | It asks for permission but only offers **Deny** | The bridge cannot show everything you would allow. The message says why | Look at it and choose on the computer. With Claude, a bigger tmux window shows longer ones. [Answer Claude's permission requests](permit.en.md) |
 | "What was recorded is not what you allowed." | What Claude did differs from what its screen showed | Look at the Claude window on the computer right away, and stop it if something is wrong |
 | "Not delivered, because Claude is asking whether to trust this folder." | You opened this folder for the first time. Once you choose, Claude keeps trusting it | Choose on the computer, then send your message again |
