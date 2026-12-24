@@ -16,7 +16,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Tuple
 
-_MESSAGES, _WAITING = 1, 4
+MESSAGES, WAITING = 1, 4
 _BYTES = 2  # 길이가 앞에 붙는 칸
 _FIXED = {1: 8, 5: 4}
 
@@ -30,16 +30,22 @@ class StoredMessages:
         self._waiting: List[bytes] = []
 
     def read(self) -> Tuple[List[Dict[str, Any]], bool]:
-        """(새로 담긴 말, 앞의 말이 바뀌었는가). 읽지 못하면 다음에 다시 읽는다."""
+        """(새로 담긴 말, 앞의 말이 바뀌었는가). 읽지 못하면 다음에 다시 읽는다.
+
+        fresh 는 전에 없던 말이라는 표시다. 넣은 글마다 번호가 달라서 글이 같아도 이름은 다르다.
+        """
         try:
             with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
                 db.execute("BEGIN")  # 읽는 사이에 그록이 써도 한 시점의 것만 본다
                 names, waiting = _state(db)
                 rewritten = names[:len(self._names)] != self._names
-                texts = [_blob(db, name.hex()) for name in names[0 if rewritten else len(self._names):]]
+                new = names[0 if rewritten else len(self._names):]
+                records = [
+                    dict(record, fresh=name not in self._names)
+                    for name in new for record in _records(json.loads(_blob(db, name.hex())))
+                ]
             if waiting != self._waiting:
-                texts += waiting
-            records = [record for text in texts for record in _records(json.loads(text))]
+                records += [record for text in waiting for record in _records(json.loads(text))]
         except (sqlite3.Error, ValueError, LookupError, TypeError):
             return [], False
         self._names, self._waiting = names, waiting
@@ -49,9 +55,9 @@ class StoredMessages:
 def _state(db: sqlite3.Connection) -> Tuple[List[bytes], List[bytes]]:
     row = db.execute("SELECT value FROM ItemTable WHERE key = 'agentHost:sessionManifest'").fetchone()
     name = json.loads(row[0]).get("latestRootBlobIdHex") if row else None
-    fields = list(_fields(_blob(db, name))) if name else []  # 첫 글을 넣기 전에는 상태가 없다
-    return [value for number, value in fields if number == _MESSAGES], [
-        value for number, value in fields if number == _WAITING
+    found = list(fields(_blob(db, name))) if name else []  # 첫 글을 넣기 전에는 상태가 없다
+    return [value for number, value in found if number == MESSAGES], [
+        value for number, value in found if number == WAITING
     ]
 
 
@@ -62,7 +68,7 @@ def _blob(db: sqlite3.Connection, name: str) -> bytes:
     return row[0]
 
 
-def _fields(data: bytes) -> Iterator[Tuple[int, bytes]]:
+def fields(data: bytes) -> Iterator[Tuple[int, bytes]]:
     """protobuf 한 덩이의 칸 번호와 값. 글자가 든 칸만 준다."""
     at = 0
     while at < len(data):

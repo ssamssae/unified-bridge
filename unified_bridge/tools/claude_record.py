@@ -28,6 +28,14 @@ class RecordedQuestion(NamedTuple):
     multi: bool
 
 
+class Call(NamedTuple):
+    """도구 호출 하나."""
+
+    tool: str
+    payload: Dict[str, Any]
+    folder: str  # 그때 클로드의 셸이 있던 폴더
+
+
 class Session(NamedTuple):
     id: str
     status: str  # idle | busy | … 옛 판은 적지 않아서 빈 문자열
@@ -97,6 +105,30 @@ class Transcript:
         self._offset += done
         return records
 
+    def agent_calls(self) -> List[Call]:
+        """하위 에이전트들이 부르고 아직 결과가 없는 도구. 에이전트마다 기록 파일이 따로 있다."""
+        path = self._find()
+        calls: List[Call] = []
+        for log in sorted(path.with_suffix("").glob("subagents/**/*.jsonl")) if path is not None else ():
+            waiting: Dict[Any, Call] = {}
+            try:
+                lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                message = record.get("message") if isinstance(record, dict) else None
+                for block in _blocks(message) if isinstance(message, dict) else ():
+                    if block.get("type") == "tool_use":
+                        waiting[block.get("id")] = _call(block, record)
+                    elif block.get("type") == "tool_result":
+                        waiting.pop(block.get("tool_use_id"), None)
+            calls += waiting.values()
+        return calls
+
     def _find(self) -> Optional[Path]:
         """작업 폴더가 바뀌면 클로드가 기록을 다른 프로젝트 폴더로 옮긴다."""
         if self._path is None or not self._path.exists():
@@ -116,6 +148,10 @@ class TurnLog:
         self.replaced = False  # 새 대화에 다른 글이 들어왔다
         self.answered = 0  # 답이 들어간 질문 수
         self.refused = 0  # 취소되거나 거절된 질문 수
+        self.folder = ""  # 클로드의 셸이 지금 있는 폴더. 모르면 빈 문자열
+        self.finished = 0  # 결과가 온 도구 호출의 수. 똑같은 허가 창이 다시 떴는지 가릴 때 쓴다
+        self.calls: Dict[str, Call] = {}  # 적힌 도구 호출 전부
+        self._done: Set[str] = set()
         self._prompt = _typed(prompt)
         self._since = since
         self._seen: Set[str] = set()
@@ -145,6 +181,11 @@ class TurnLog:
             return questions
         return ()
 
+    @property
+    def waiting(self) -> List[Call]:
+        """적혀 있고 아직 결과가 없는 도구 호출. 허가를 기다리는 동안에는 대개 적혀 있지 않다."""
+        return [call for id_, call in self.calls.items() if id_ not in self._done]
+
     def feed(self, record: Dict[str, Any], new_session: bool = False) -> None:
         if self.closed or self.failed or self.interrupted or self.replaced or record.get("isSidechain"):
             return
@@ -156,6 +197,8 @@ class TurnLog:
             self._seen.add(uuid)
         if new_session and _written_at(record) < self._since:
             return
+        if isinstance(record.get("cwd"), str):
+            self.folder = record["cwd"]
         kind = record.get("type")
         message = record.get("message")
         if kind == "system":
@@ -169,6 +212,9 @@ class TurnLog:
     def _on_user(self, record: Dict[str, Any], message: Dict[str, Any], new_session: bool) -> None:
         blocks = _blocks(message)
         for block in blocks:
+            if block.get("type") == "tool_result":
+                self.finished += 1
+                self._done.add(str(block.get("tool_use_id")))
             if block.get("type") == "tool_result" and self._asked.pop(block.get("tool_use_id"), None):
                 if block.get("is_error"):
                     self.refused += 1
@@ -202,6 +248,8 @@ class TurnLog:
         stop = message.get("stop_reason")
         self._stop = stop if isinstance(stop, str) else ""
         for block in _blocks(message):
+            if block.get("type") == "tool_use":
+                self.calls[str(block.get("id"))] = _call(block, record)
             if block.get("type") == "text" and isinstance(block.get("text"), str):
                 if block["text"].strip():
                     self._texts.append(block["text"].strip())
@@ -220,6 +268,11 @@ def _blocks(message: Dict[str, Any]) -> List[Dict[str, Any]]:
     if isinstance(content, str):
         return [{"type": "text", "text": content}]
     return [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
+
+
+def _call(block: Dict[str, Any], record: Dict[str, Any]) -> Call:
+    payload, folder = block.get("input"), record.get("cwd")
+    return Call(str(block.get("name")), payload if isinstance(payload, dict) else {}, folder if isinstance(folder, str) else "")
 
 
 def _questions(payload: Any) -> Tuple[RecordedQuestion, ...]:

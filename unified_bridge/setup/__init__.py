@@ -8,14 +8,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, NamedTuple, Optional, Tuple
 
+from ..language import of_computer, tr
 from ..messengers import discord, slack
 from ..messengers.telegram import API_BASE
 from ..ports import ToolAdapter, ToolRefused
 from ..tools.claude import ClaudeTool
 from ..tools.codex import CodexTool
-from ..tools.cursor import CursorTool
-from ..tools.grok import GrokTool
+from ..tools.grok_build import GrokBuildTool
 from ..tools.local_model import DEFAULT_LMSTUDIO_URL, DEFAULT_OLLAMA_URL, LocalModelTool
+from ..tools.tmux_tool import anywhere
+from ..tools.transcribe import Transcriber
 
 
 class SetupError(Exception):
@@ -31,8 +33,7 @@ class Part(NamedTuple):
 TOOLS = (
     Part("claude", "Claude Code", True),
     Part("codex", "Codex", True),
-    Part("cursor", "Cursor", True),
-    Part("grok", "Grok", True),
+    Part("grok", "그록 빌드 (Grok Build)", True),
     Part("local", "로컬 모델", True),
 )
 MESSENGERS = (
@@ -46,8 +47,12 @@ READY_COMBOS = tuple(
     for messenger in MESSENGERS
     if tool.ready and messenger.ready
 )
+# 커서가 그록 빌드로 이름을 바꾸기 전에 설치한 조합 -> 지금 이름. 새로 설치하지는 않지만 설치돼 있으면 그대로 쓴다.
+OLD_COMBOS = {"cursor-%s" % messenger.id: "grok-%s" % messenger.id for messenger in MESSENGERS}
 TOKEN_NOT_HERE = """토큰처럼 생긴 글이라 받지 않았어요. 여기는 토큰을 넣는 칸이 아니에요. 토큰은 「토큰」이라고 적힌 칸에서만 물어요.
 붙여 넣은 글이 이 화면에 남아 있을 수 있어요. 끝나면 화면을 지워 주세요."""
+# agent_session 의 서버 자리에 ollama 대신 이것이 있으면, 이 컴퓨터 밖에서 도는 모델을 써도 된다고 허락한 것이다
+OUTSIDE_OK = "ollama-cloud"
 LOCAL_SERVER_BAD = "설정 파일에 적힌 로컬 모델 서버가 맞지 않아요. setup 으로 다시 설치해 주세요."
 
 # 번호나 y/N 을 묻는 칸에는 이렇게 긴 글이 올 일이 없다. 어느 메신저의 토큰이든 이보다 길다.
@@ -62,39 +67,51 @@ class Env:
     platform: str = sys.platform
     api_base: str = API_BASE  # 텔레그램
     slack_api: str = slack.API_BASE
+    slack_files: str = slack.FILES_BASE
     discord_api: str = discord.API_BASE
+    discord_files: str = discord.FILES_BASE
     connect: Optional[Callable[[str, float], Any]] = None  # 웹소켓을 여는 함수. None 이면 부품의 것을 쓴다
     tmux: Tuple[str, ...] = ("tmux",)
     ps: Tuple[str, ...] = ("ps",)
-    lsof: Tuple[str, ...] = ("lsof",)  # 맥에서 커서가 연 파일을 볼 때 쓴다
+    lsof: Tuple[str, ...] = ("lsof",)  # 맥에서 옛 커서가 연 파일을 볼 때 쓴다
     proc_dir: Path = Path("/proc")  # 리눅스는 여기서 본다
     ollama: str = DEFAULT_OLLAMA_URL
     lmstudio: str = DEFAULT_LMSTUDIO_URL
+    language: str = field(default_factory=of_computer)  # 고른 적이 없을 때 쓸 언어
+    # 자동 시작. program 은 등록 파일에 적을 명령이고, 비어 있으면 지금 도는 파이썬으로 이 꾸러미를 켠다
+    program: Tuple[str, ...] = ()
+    launchctl: Tuple[str, ...] = ("launchctl",)
+    systemctl: Tuple[str, ...] = ("systemctl",)
+    service_tag: str = ""  # 시험이 진짜 등록과 섞이지 않게 이름 끝에 붙인다
 
     @property
     def windows(self) -> bool:
         return self.platform.startswith("win")
 
-    def tool(self, tool_id: str, target: str) -> ToolAdapter:
-        """target 은 config.json 의 agent_session. tmux 대상 창이나, 로컬 모델이면 「서버 주소 모델」이다."""
+    def tool(self, tool_id: str, target: str, folder: Callable[[], str] = anywhere) -> ToolAdapter:
+        """target 은 config.json 의 agent_session. tmux 대상 창이나, 로컬 모델이면 「서버 주소 모델」이다.
+
+        folder 가 폴더를 주면 그 폴더에서 켠 AI 에만 붙는다.
+        """
         if tool_id == "local":
             try:
                 server, address, model = target.split(" ", 2)
-                return LocalModelTool(server, address, model)
+                return LocalModelTool(
+                    "ollama" if server == OUTSIDE_OK else server, address, model,
+                    transcriber=Transcriber(self.home, self.platform), outside_allowed=server == OUTSIDE_OK,
+                )
             except ToolRefused as exc:
-                raise SetupError(exc.notice) from None
+                raise SetupError(tr(exc.notice)) from None
             except ValueError:
-                raise SetupError(LOCAL_SERVER_BAD) from None
+                raise SetupError(tr(LOCAL_SERVER_BAD)) from None
         if tool_id == "codex":
-            return CodexTool(target, codex_dir=self.home / ".codex", tmux=self.tmux, ps=self.ps)
-        if tool_id == "cursor":
-            return CursorTool(
-                target, cursor_dir=self.home / ".cursor", tmux=self.tmux, ps=self.ps, lsof=self.lsof,
-                proc_dir=self.proc_dir,
+            return CodexTool(target, codex_dir=self.home / ".codex", tmux=self.tmux, ps=self.ps, folder=folder)
+        if tool_id in ("grok", "cursor"):
+            return GrokBuildTool(
+                target, grok_dir=self.home / ".grok", cursor_dir=self.home / ".cursor", tmux=self.tmux, ps=self.ps,
+                lsof=self.lsof, proc_dir=self.proc_dir, folder=folder,
             )
-        if tool_id == "grok":
-            return GrokTool(target, grok_dir=self.home / ".grok", tmux=self.tmux, ps=self.ps)
-        return ClaudeTool(target, projects_dir=self.home / ".claude" / "projects", tmux=self.tmux, ps=self.ps)
+        return ClaudeTool(target, projects_dir=self.home / ".claude" / "projects", tmux=self.tmux, ps=self.ps, folder=folder)
 
 
 def say(text: str = "") -> None:
@@ -115,7 +132,7 @@ def ask(question: str, also: Optional["re.Pattern[str]"] = None) -> str:
         answer = input(question).strip()
         if not _TOKEN_LIKE.search(answer) or (also is not None and also.fullmatch(answer)):
             return answer
-        say(TOKEN_NOT_HERE)
+        say(tr(TOKEN_NOT_HERE))
 
 
 def confirm(question: str) -> bool:

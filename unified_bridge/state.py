@@ -38,6 +38,9 @@ class SeenNonces:
         self._write()
         return True
 
+    def __contains__(self, nonce: str) -> bool:
+        return nonce in self._nonces
+
     def _write(self) -> None:
         # mkstemp 는 umask 와 상관없이 0600 으로 만든다.
         fd, temp = tempfile.mkstemp(dir=str(self._path.parent), prefix=".seen-")

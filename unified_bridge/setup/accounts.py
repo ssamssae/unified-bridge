@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Mapping, NamedTuple, Optional, Tuple
 
+from ..language import tr
 from ..messengers import discord, slack
 from ..messengers.telegram import TelegramPort
 from ..ports import MessengerPort
@@ -29,6 +30,11 @@ SLACK_APP_SHAPE = """여기에는 앱 토큰만 넣어요. 앱 토큰은 xapp- �
 앱 토큰은 api.slack.com/apps → 내 앱 → Basic Information → App-Level Tokens 에 있어요."""
 SLACK_TAKEN = """이 슬랙 앱은 %s 조합이 이미 쓰고 있어요. 앱 하나를 두 조합이 같이 쓰면 글을 서로 가로채요.
 api.slack.com/apps 에서 새 앱을 만들고, 그 앱의 토큰을 붙여 넣어 주세요."""
+# 뒤에 slack.HOW_TO_ALLOW_FILES 가 온다
+SLACK_NO_FILES = (
+    "이 앱에는 파일 권한(%s)이 없어요. 글은 돼요. files:read 가 없으면 사진·파일·음성을 보내지 못하고, "
+    "files:write 가 없으면 AI 가 만든 파일을 받지 못해요. 고치려면 "
+)
 SLACK_GIVE_UP = "토큰을 확인하지 못했어요. api.slack.com/apps 에서 토큰을 다시 보고 setup 을 해 주세요."
 
 DISCORD_SHAPE = """봇 토큰 모양이 아니에요. 봇 토큰은 점(.) 두 개로 나뉜 긴 글이에요.
@@ -40,7 +46,7 @@ INTENT_PLACE = """켜는 곳: discord.com/developers/applications → 내 앱 �
          → Message Content Intent 를 켜고 Save Changes"""
 INTENT_OFF = (
     "이 봇은 글 읽기 허가(Message Content Intent)가 꺼져 있어요. 1:1 대화는 꺼진 채로도 돼요.\n"
-    "코드를 보냈는데 아무 일이 없으면 그때 켜고 setup 을 다시 해 주세요.\n" + INTENT_PLACE
+    "코드를 보냈는데 아무 일이 없으면 그때 켜고 setup 을 다시 해 주세요.\n"
 )
 
 _TIMEOUT = 30.0
@@ -48,6 +54,7 @@ _NAME_LENGTH = 40
 # 디스코드 앱의 flags. GATEWAY_MESSAGE_CONTENT 와 GATEWAY_MESSAGE_CONTENT_LIMITED.
 _READS_CONTENT = 1 << 18 | 1 << 19
 _SLACK_BOT_SCOPES = {"chat:write", "im:history"}
+_SLACK_FILE_SCOPES = ("files:read", "files:write")
 _SLACK_TOKEN_ERRORS = (
     "invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired", "not_allowed_token_type",
 )
@@ -86,7 +93,7 @@ class Account:
         raise NotImplementedError
 
     def pair_guide(self, env: Env, tokens: Mapping[str, str]) -> str:
-        return self.how_to_pair
+        return tr(self.how_to_pair)
 
     def listen(self, env: Env, combo: str, tokens: Mapping[str, str]) -> Callable[[str], Person]:
         """글을 받을 준비를 한다. 돌려주는 함수는 그 코드를 보낸 사람이 나올 때까지 기다린다."""
@@ -124,7 +131,7 @@ class _Telegram(Account):
         if reply.error:
             return reply
         username = str(reply.result.get("username", ""))
-        return Reply(result="@" + username if self._USERNAME.fullmatch(username) else "봇")
+        return Reply(result="@" + username if self._USERNAME.fullmatch(username) else tr("봇"))
 
     def listen(self, env: Env, combo: str, tokens: Mapping[str, str]) -> Callable[[str], Person]:
         api = BotApi(tokens["token"], env.api_base)
@@ -146,10 +153,10 @@ class _SocketAccount(Account):
             result = port.start()
         if not result.ok:
             raise SetupError(self.explain(result.error))
-        return lambda code: wait_on_port(port, code, self.name + " 사용자")
+        return lambda code: wait_on_port(port, code, tr(self.name) + tr(" 사용자"))
 
     def explain(self, error: str) -> str:
-        return error
+        return tr(error)
 
 
 class _Slack(_SocketAccount):
@@ -160,7 +167,8 @@ class _Slack(_SocketAccount):
             name="봇 토큰",
             guide="3/3  슬랙은 토큰이 두 개예요. 하나씩 물어요. 입력은 화면에 보이지 않아요.\n\n"
             "첫째, 봇 토큰. xoxb- 로 시작해요.\n"
-            "     api.slack.com/apps → 내 앱 → OAuth & Permissions → Bot User OAuth Token",
+            "     api.slack.com/apps → 내 앱 → OAuth & Permissions → Bot User OAuth Token\n"
+            "     그 화면의 Bot Token Scopes 에 chat:write, im:history, files:read, files:write 가 있어야 해요.",
             prompt="봇 토큰(xoxb-): ",
             shape=re.compile(r"xoxb-[A-Za-z0-9-]+"),
             mismatch=SLACK_BOT_SHAPE,
@@ -184,6 +192,7 @@ class _Slack(_SocketAccount):
         "글 쓰는 칸이 없으면 앱 설정의 App Home 에서 Messages Tab 을 켜 주세요."
     )
     shows_typing = slack.SlackPort.supports_typing
+    receives_files = True
 
     def check(self, env: Env, key: str, token: str) -> Reply:
         # 둘째 요청은 연결할 주소만 받는다. 연결하지 않으니 켜져 있는 브릿지의 글을 가로채지 않는다.
@@ -194,21 +203,28 @@ class _Slack(_SocketAccount):
         url = "%s/%s" % (env.slack_api.rstrip("/"), method)
         answer = _ask(url, "Bearer " + token, b"{}", Content_Type="application/json")
         if answer is None:
-            return Reply(slack.UNREACHABLE, again=True)
+            return Reply(tr(slack.UNREACHABLE), again=True)
         if answer.body.get("ok") is not True:
             return _slack_refusal(answer, refused)
         if key == "app_token":
             return Reply(result="")
-        scopes = answer.headers.get("X-OAuth-Scopes")
-        if scopes is not None and not _SLACK_BOT_SCOPES <= {scope.strip() for scope in scopes.split(",")}:
-            return Reply(slack.SCOPE_MISSING + " 권한을 더한 뒤에는 앱을 워크스페이스에 다시 설치해 주세요.")
+        header = answer.headers.get("X-OAuth-Scopes")
+        scopes = None if header is None else {scope.strip() for scope in header.split(",")}
+        if scopes is not None and not _SLACK_BOT_SCOPES <= scopes:
+            return Reply(tr(slack.SCOPE_MISSING) + tr(" 권한을 더한 뒤에는 앱을 워크스페이스에 다시 설치해 주세요."))
+        missing = [scope for scope in _SLACK_FILE_SCOPES if scopes is not None and scope not in scopes]
         name, team = _shown(answer.body.get("user")), _shown(answer.body.get("team"))
-        return Reply(result=("@" + name if name else "봇") + (" (워크스페이스: %s)" % team if team else ""))
+        return Reply(
+            result=("@" + name if name else tr("봇")) + (tr(" (워크스페이스: %s)") % team if team else ""),
+            # 이 권한이 없는 앱도 글은 된다. 옛날에 만든 앱이 멈추지 않게 알려 주기만 한다.
+            missing=tr(SLACK_NO_FILES) % ", ".join(missing) + tr(slack.HOW_TO_ALLOW_FILES) if missing else "",
+        )
 
     def port(self, env: Env, combo: str, chat_id: str, token_file: Path, state_dir: Path) -> MessengerPort:
         connect = {} if env.connect is None else {"connect": env.connect}
         return slack.SlackPort(
-            combo_id=combo, token_file=token_file, chat_id=chat_id, api_base=env.slack_api, **connect
+            combo_id=combo, state_dir=state_dir, token_file=token_file, chat_id=chat_id, api_base=env.slack_api,
+            files_base=env.slack_files, **connect
         )
 
 
@@ -230,35 +246,37 @@ class _Discord(_SocketAccount):
     give_up = DISCORD_GIVE_UP
     how_to_pair = "디스코드에서 봇을 눌러 1:1 대화(DM)를 열고, 이 코드를 보내 주세요. 봇과 같은 서버에 있어야 열려요."
     shows_typing = discord.DiscordPort.supports_typing
+    receives_files = True
 
     def check(self, env: Env, key: str, token: str) -> Reply:
         answer = self._get(env, "/users/@me", token)
         if answer is None:
-            return Reply(discord.UNREACHABLE, again=True)
+            return Reply(tr(discord.UNREACHABLE), again=True)
         if answer.status == 200 and answer.body:
-            return Reply(result=_shown(answer.body.get("username")) or "봇")
+            return Reply(result=_shown(answer.body.get("username")) or tr("봇"))
         if answer.status == 401:
-            return Reply(discord.TOKEN_REFUSED)
+            return Reply(tr(discord.TOKEN_REFUSED))
         if answer.status == 429:
-            return Reply(discord.FLOODED, again=True)
+            return Reply(tr(discord.FLOODED), again=True)
         if answer.status == 200 or answer.status >= 500:
-            return Reply(discord.NO_ANSWER, again=True)
-        return Reply("디스코드가 요청을 거절했어요. (%d)" % answer.status)
+            return Reply(tr(discord.NO_ANSWER), again=True)
+        return Reply(tr("디스코드가 요청을 거절했어요. (%d)") % answer.status)
 
     def pair_guide(self, env: Env, tokens: Mapping[str, str]) -> str:
         """허가가 꺼진 것이 확실할 때만 말한다. 못 물어봤으면 넘어간다."""
         answer = self._get(env, "/applications/@me", tokens["token"])
         flags = answer.body.get("flags") if answer is not None and answer.status == 200 else None
         if isinstance(flags, int) and not flags & _READS_CONTENT:
-            return INTENT_OFF + "\n\n" + self.how_to_pair
-        return self.how_to_pair
+            return tr(INTENT_OFF) + tr(INTENT_PLACE) + "\n\n" + tr(self.how_to_pair)
+        return tr(self.how_to_pair)
 
     def explain(self, error: str) -> str:
-        return error + "\n" + INTENT_PLACE if error == discord.INTENT_REFUSED else error
+        return tr(error) + "\n" + tr(INTENT_PLACE) if error == tr(discord.INTENT_REFUSED) else tr(error)
 
     def port(self, env: Env, combo: str, chat_id: str, token_file: Path, state_dir: Path) -> MessengerPort:
         return discord.DiscordPort(
-            combo_id=combo, token_file=token_file, chat_id=chat_id, api_base=env.discord_api, connect=env.connect
+            combo_id=combo, state_dir=state_dir, token_file=token_file, chat_id=chat_id, api_base=env.discord_api,
+            files_base=env.discord_files, connect=env.connect
         )
 
     @staticmethod
@@ -302,15 +320,15 @@ def _ask(url: str, authorization: str, data: Optional[bytes] = None, **headers: 
 def _slack_refusal(answer: _Answer, token_refused: str) -> Reply:
     code = answer.body.get("error")
     if answer.status == 429 or code == "ratelimited":
-        return Reply(slack.FLOODED, again=True)
+        return Reply(tr(slack.FLOODED), again=True)
     if answer.status >= 500 or not isinstance(code, str):
-        return Reply(slack.NO_ANSWER, again=True)
+        return Reply(tr(slack.NO_ANSWER), again=True)
     if code in _SLACK_TOKEN_ERRORS:
-        return Reply(token_refused)
+        return Reply(tr(token_refused))
     if code == "missing_scope":
-        return Reply(slack.SCOPE_MISSING)
+        return Reply(tr(slack.SCOPE_MISSING))
     # 서버가 준 글이다. 오류 이름의 모양일 때만 보인다.
-    return Reply("슬랙이 요청을 거절했어요. (%s)" % (code if re.fullmatch("[a-z_]{1,50}", code) else answer.status))
+    return Reply(tr("슬랙이 요청을 거절했어요. (%s)") % (code if re.fullmatch("[a-z_]{1,50}", code) else answer.status))
 
 
 def _shown(name: Any) -> str:

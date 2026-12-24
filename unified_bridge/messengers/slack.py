@@ -13,18 +13,26 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import deque
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
-from ..types import OK, Button, Card, Inbound, Outbound, Result
-from .splitting import split_text
+from ..invisible import mark_invisible
+from ..types import OK, Attachment, Button, Card, Inbound, Outbound, Result
+from .files import (
+    ELSEWHERE, NOTHING, REFUSED, TOO_BIG, FileNotReceived, Inbox, Remote, inbound_fields, is_socket_of, kind_of,
+)
+from ..language import tr
+from .splitting import split_as_sent
 
 log = logging.getLogger("unified_bridge.slack")
 
 API_BASE = "https://slack.com/api"
+FILES_BASE = "https://files.slack.com"  # 슬랙이 갖고 있는 파일은 여기 있다. 토큰은 여기에만 보낸다
+SOCKET_DOMAIN = "slack.com"  # reference/methods/apps.connections.open 의 예는 wss-….slack.com 이다
 MAX_TEXT = 4000  # 글 하나. 바꿔 적은 &lt; 까지 센다
 MAX_SECTION = 3000  # 단추가 달린 글
 MAX_ACTION_ID = 255
@@ -38,21 +46,44 @@ MAX_RECONNECT_WAIT = 60.0
 STEADY = 60.0  # 연결이 이만큼 버텼으면 간격을 처음부터 다시 센다
 MAX_SILENCE = 600.0  # 이만큼 조용하면 말없이 끊긴 연결일 수 있어서 새로 연다
 REMEMBERED_EVENTS = 1000
+# 슬랙은 이 말 대신 「(앱 이름) 앱이 작업 중」을 보여 줬다(2026-12-23). 비어 있지 않기만 하면 된다.
+WORKING = "작업 중"
+MAX_UPLOAD = 50 * 1024 * 1024  # 슬랙의 한도는 이보다 크다. 텔레그램과 같게 둔다
+# 끄지 않으면 슬랙 서버가 글 속의 주소를 연다. AI 가 비밀을 주소에 적었으면 아무도 누르지 않아도 새 나간다. 둘 다
+# 끄면 열지 않는다(messaging/unfurling-links-in-messages). 고치는 chat.update 에는 이 칸이 없고, 열지도 않는다.
+# 셋 다 2026-12-24 에 우리 서버의 기록으로 확인했다.
+NO_PREVIEW = {"unfurl_links": False, "unfurl_media": False}
+STATUS_REFRESH = 60.0  # 슬랙은 2분이 지나면 표시를 스스로 지운다. 그 전에 다시 켠다
 
 TOKEN_FILE_OPEN = "토큰 파일을 다른 사용자도 볼 수 있어요. 권한을 0600 으로 바꿔 주세요."
 TOKEN_FILE_BAD = "토큰 파일을 읽을 수 없거나 토큰 모양이 아니에요. 봇 토큰은 xoxb-, 앱 토큰은 xapp- 로 시작해요."
 BOT_TOKEN_REFUSED = "슬랙이 봇 토큰(xoxb-)을 받아 주지 않았어요. 토큰을 다시 확인해 주세요."
 APP_TOKEN_REFUSED = "슬랙이 앱 토큰(xapp-)을 받아 주지 않았어요. 토큰을 다시 확인해 주세요."
 SCOPE_MISSING = (
-    "슬랙 앱의 권한이 모자라요. 봇에는 chat:write 와 im:history, 앱 토큰에는 connections:write 가 있어야 해요."
+    "슬랙 앱의 권한이 모자라요. 봇에는 chat:write, im:history, files:read, files:write, "
+    "앱 토큰에는 connections:write 가 있어야 해요."
 )
+HOW_TO_ALLOW_FILES = (
+    "api.slack.com/apps → 내 앱 → OAuth & Permissions → Bot Token Scopes(봇 토큰 범위)에 files:read 와 files:write 를 "
+    "넣고, 같은 화면의 Reinstall to 를 눌러 주세요. 토큰은 그대로라서 setup 을 다시 하지 않아도 돼요."
+)
+FILES_NOT_ALLOWED = (
+    "이 슬랙 앱에는 파일을 읽는 권한(files:read)이 없어서 받지 못했어요. 이 메시지는 전달하지 않았어요.\n"
+    "컴퓨터에서 %s 그다음 파일을 다시 보내 주세요."
+)  # %s 는 HOW_TO_ALLOW_FILES
 FORBIDDEN = "봇이 이 대화에 글을 보낼 수 없어요. 슬랙에서 봇과의 1:1 대화가 열려 있는지 봐 주세요."
 FLOODED = "슬랙이 잠시 쉬라고 했어요. 조금 뒤에 다시 해 주세요."
 UNREACHABLE = "슬랙에 연결하지 못했어요."
+SOCKET_ELSEWHERE = "슬랙이 알려 준 연결 주소가 slack.com 이 아니라서 연결하지 않았어요."
 NO_ANSWER = "슬랙이 제대로 답하지 않았어요."
 MAYBE_SENT = "슬랙이 제대로 답하지 않아서 보냈는지 알 수 없어요. 두 번 가지 않게 다시 보내지 않았어요."
-FILE_NOT_RECEIVED = "슬랙으로 보낸 파일은 아직 받을 수 없어요. 이 메시지는 전달하지 않았어요. 글로만 보내 주세요."
-FILE_NOT_SENT = "슬랙으로는 아직 파일을 보낼 수 없어요. 컴퓨터에서 확인해 주세요."
+DOWNLOAD_TOO_BIG = "20MB 가 넘는 파일은 받을 수 없어요. 같이 보낸 것도 전달하지 않았어요. 줄이거나 나눠서 보내 주세요."
+FILE_ELSEWHERE = "슬랙에 직접 올린 파일만 받을 수 있어요. 이 메시지는 전달하지 않았어요. 파일을 내려받아서 올려 주세요."
+UPLOAD_NOT_ALLOWED = (
+    "이 슬랙 앱에는 파일을 올리는 권한(files:write)이 없어서 보내지 못했어요.\n"
+    "컴퓨터에서 %s 그다음 파일을 다시 보내 달라고 말해 주세요."
+)
+UPLOAD_TOO_BIG = "파일이 50MB 를 넘어서 슬랙으로 보내지 않았어요. 컴퓨터에서 확인해 주세요."
 
 _BOT_TOKEN = re.compile(r"xoxb-[A-Za-z0-9-]+")
 _APP_TOKEN = re.compile(r"xapp-[A-Za-z0-9-]+")
@@ -95,18 +126,22 @@ def _connect(url: str, timeout: float) -> Any:
 class SlackPort:
     """1:1 대화 하나를 맡는 MessengerPort. 한 스레드에서만 쓴다.
 
-    토큰 파일에는 {"bot_token": "xoxb-...", "app_token": "xapp-..."} 를 넣는다. chat_id 는 D 로
-    시작하는 1:1 대화의 번호다. connect 는 websocket.connect 와 같은 약속을 지켜야 한다.
+    state_dir 는 Bridge 에 준 것과 같은 폴더다. 토큰 파일에는
+    {"bot_token": "xoxb-...", "app_token": "xapp-..."} 를 넣는다. chat_id 는 D 로 시작하는 1:1
+    대화의 번호다. connect 는 websocket.connect 와 같은 약속을 지켜야 한다.
     """
 
-    supports_typing = False
+    supports_typing = True
+    max_upload = MAX_UPLOAD
 
     def __init__(
         self,
         combo_id: str,
+        state_dir: Path,
         token_file: Path,
         chat_id: str,
         api_base: str = API_BASE,
+        files_base: str = FILES_BASE,
         connect: Callable[[str, float], Any] = _connect,
         request_timeout: float = 30.0,
         sleep: Callable[[float], None] = time.sleep,
@@ -120,6 +155,7 @@ class SlackPort:
         self._request_timeout = request_timeout
         self._sleep = sleep
         self._clock = clock
+        self._inbox = Inbox(state_dir, combo_id, "slack", files_base, request_timeout, sleep)
         self._bot_token = ""
         self._app_token = ""
         self._bot_user = ""
@@ -132,6 +168,9 @@ class SlackPort:
         self._events: Deque[str] = deque(maxlen=REMEMBERED_EVENTS)  # 이미 받은 이벤트 번호
         self._sent_ts: Optional[str] = None  # 마지막으로 보낸 글의 번호
         self._card_ts: Dict[str, str] = {}  # 단추 id -> 그 단추가 달린 글의 번호
+        self._asked_ts = ""  # 마지막으로 받은 글의 번호
+        self._working_ts = ""  # 「작업 중」을 켜 둔 글의 번호
+        self._status_after = 0.0  # 이 시각까지 「작업 중」을 다시 켜지 않는다
 
     # MessengerPort
 
@@ -170,16 +209,22 @@ class SlackPort:
         return []
 
     def send(self, outbound: Outbound) -> Result:
+        if outbound.kind == "typing":
+            return self._show_working()
+        if outbound.kind == "answered" and outbound.card is not None:
+            return self._close_card(outbound.card, outbound.text)
+        result = self._send_new(outbound)
+        self._hide_working()
+        return result
+
+    def _send_new(self, outbound: Outbound) -> Result:
         if outbound.kind == "text":
             return self._send_text(outbound.text)
         if outbound.kind == "card" and outbound.card is not None:
             return self._send_card(outbound.card)
-        if outbound.kind == "answered" and outbound.card is not None:
-            return self._close_card(outbound.card, outbound.text)
         if outbound.kind == "file":
-            self._send_text(FILE_NOT_SENT)
-            return Result(FILE_NOT_SENT)
-        return Result("보낼 수 없는 종류예요.")
+            return self._send_file(Path(outbound.file_path))
+        return Result(tr("보낼 수 없는 종류예요."))
 
     def ack_press(self, press_id: str) -> Result:
         """슬랙은 봉투를 받았다는 답을 누름의 답으로 친다. 그 답은 poll 이 이미 했다."""
@@ -190,13 +235,16 @@ class SlackPort:
     def _open(self, retries: int) -> str:
         """소켓을 연다. 못 열면 오류 문구를 돌려주고 다음에 열 때를 늦춘다."""
         reply = self._ask("apps.connections.open", {}, self._app_token, retries=retries)
-        error = _explain(reply, APP_TOKEN_REFUSED)
+        error = _explain(reply, tr(APP_TOKEN_REFUSED))
+        if not error and not is_socket_of(reply.result.get("url"), SOCKET_DOMAIN):
+            log.warning("slack_failed what=connect reason=elsewhere")
+            error = tr(SOCKET_ELSEWHERE)
         if not error:
             try:
                 self._socket = self._connect(reply.result["url"], self._request_timeout)
             except Exception as exc:
                 log.warning("slack_failed what=connect type=%s", type(exc).__name__)
-                error = UNREACHABLE
+                error = tr(UNREACHABLE)
         if error:
             self._delay_open(reply.retry_after)
         else:
@@ -271,13 +319,31 @@ class SlackPort:
         event_id = payload["event_id"]
         if not self._first_time(event_id):
             return None
+        # 남의 대화는 뼈대가 허용 목록으로 버린다. 그 전에 파일을 받거나 답하지 않는다.
+        mine = event["channel"] == self._chat_id
+        if mine:
+            self._asked_ts = event.get("thread_ts") or event.get("ts") or ""
+        fields: Dict[str, Any] = {"kind": "text"}
         if event.get("files") or event.get("subtype"):
-            # 남의 대화는 뼈대가 허용 목록으로 버린다. 거기에는 답하지 않는다.
-            if event["channel"] == self._chat_id:
-                self._send_text(FILE_NOT_RECEIVED)
-            return None
+            files = self._receive_files(event_id, event.get("files") or [{}]) if mine else NOTHING
+            if not files:
+                return None
+            fields = inbound_fields(files)
         text = _typed(event.get("text") or "")
-        return Inbound(self._combo_id, event["channel"], event["user"], "text", text=text, nonce=event_id)
+        return Inbound(self._combo_id, event["channel"], event["user"], text=text, nonce=event_id, **fields)
+
+    def _receive_files(self, event_id: str, files: List[Dict[str, Any]]) -> Sequence[Attachment]:
+        """저장한 파일. 까닭을 사용자에게 알렸으면 비어 있다."""
+        try:
+            return self._inbox.receive(
+                event_id, [_remote(item) for item in files], {"Authorization": "Bearer " + self._bot_token})
+        except FileNotReceived as exc:
+            told = {TOO_BIG: tr(DOWNLOAD_TOO_BIG), REFUSED: tr(FILES_NOT_ALLOWED) % tr(HOW_TO_ALLOW_FILES),
+                    ELSEWHERE: tr(FILE_ELSEWHERE)}.get(exc.why)
+        if told is None:
+            return NOTHING
+        self._send_text(told)
+        return ()
 
     def _to_press(self, payload: Dict[str, Any]) -> Optional[Inbound]:
         if payload["type"] != "block_actions":
@@ -306,18 +372,42 @@ class SlackPort:
 
     # 보내기
 
+    def _show_working(self) -> Result:
+        """받은 글 밑에 「작업 중」을 켠다. 새 글이 아니라서 알림이 울리지 않는다.
+
+        못 켜도 일에는 지장이 없다. 그때도 1분 뒤에나 다시 해 본다. 뼈대는 몇 초마다 부른다.
+        """
+        ts = self._working_ts or self._asked_ts
+        if not ts or (self._working_ts and self._clock() < self._status_after):
+            return OK
+        reply = self._set_status(ts, tr(WORKING))
+        self._working_ts = ts
+        self._status_after = self._clock() + max(STATUS_REFRESH, reply.retry_after)
+        return Result(_explain(reply))
+
+    def _hide_working(self) -> None:
+        """슬랙은 1:1 대화에 답을 보내도 표시를 지우지 않는다. 지우지 못하면 2분 뒤에 스스로 사라진다."""
+        ts, self._working_ts = self._working_ts, ""
+        if ts:
+            self._set_status(ts, "")
+
+    def _set_status(self, ts: str, status: str) -> _Reply:
+        params = {"channel_id": self._chat_id, "thread_ts": ts, "status": status}
+        return self._ask("assistant.threads.setStatus", params, self._bot_token, retries=0)
+
     def _send_text(self, text: str) -> Result:
         return self._send_pieces(_pieces(text, MAX_TEXT))
 
-    def _send_pieces(self, pieces: List[str], buttons: Sequence[Button] = ()) -> Result:
-        """단추는 마지막 조각에 단다."""
+    def _send_pieces(self, pieces: List[str], card: Optional[Card] = None) -> Result:
+        """카드의 단추는 마지막 조각에 단다."""
         if not pieces:
             log.warning("slack_failed what=chat.postMessage reason=blank_text")
-            return Result("보낼 글이 비어 있어요.")
+            return Result(tr("보낼 글이 비어 있어요."))
         for number, piece in enumerate(pieces, 1):
-            params: Dict[str, Any] = {"channel": self._chat_id, "text": _escape(piece)}
-            if buttons and number == len(pieces):
-                params["blocks"] = [_section(piece)] + _button_rows(buttons)
+            params: Dict[str, Any] = {"channel": self._chat_id, "text": _escape(piece), **NO_PREVIEW}
+            if card:
+                params["mrkdwn"] = False  # 알림에 나오는 글이다
+                params["blocks"] = [_written(piece)] + (_button_rows(card.buttons) if number == len(pieces) else [])
             result = self._deliver("chat.postMessage", params)
             if not result.ok:
                 # 앞 조각이 갔으면 처음부터 다시 보낼 때 그 조각이 두 번 간다.
@@ -327,8 +417,8 @@ class SlackPort:
     def _send_card(self, card: Card) -> Result:
         if not all(0 < len(button.id) <= MAX_ACTION_ID for button in card.buttons):
             log.warning("slack_failed what=card reason=button_id")
-            return Result("단추 id 가 비었거나 255자를 넘어요.")
-        result = self._send_pieces(_pieces(_card_text(card), MAX_SECTION), card.buttons)
+            return Result(tr("단추 id 가 비었거나 255자를 넘어요."))
+        result = self._send_pieces(_card_pieces(_card_text(card)), card)
         sent = self._sent_ts if result.ok else None
         self._card_ts = {button.id: sent for button in card.buttons} if sent else {}
         return result
@@ -337,29 +427,53 @@ class SlackPort:
         """단추를 없애고 note 를 덧붙인다. 못 고쳐도 일에는 지장이 없어서 한 번만 해 본다."""
         ts = next((self._card_ts[button.id] for button in card.buttons if button.id in self._card_ts), None)
         if ts is None:
-            return Result("고칠 카드를 찾지 못했어요.")
-        shown = _pieces(_card_text(card), MAX_SECTION)[-1] + "\n\n" + note
-        first, *rest = _pieces(shown, MAX_SECTION)
+            return Result(tr("고칠 카드를 찾지 못했어요."))
+        shown = _card_pieces(_card_text(card))[-1] + "\n\n" + mark_invisible(note)
+        first, *rest = _card_pieces(shown)
         # blocks 를 빼면 있던 단추가 남을 수 있다. 단추 없는 blocks 로 통째로 바꾼다.
-        params = {"channel": self._chat_id, "ts": ts, "text": _escape(first), "blocks": [_section(first)]}
+        params = {"channel": self._chat_id, "ts": ts, "text": _escape(first), "blocks": [_written(first)]}
         result = self._deliver("chat.update", params, patient=False)
-        for piece in rest:  # 덧붙인 글이 한도를 넘었다
-            if result.ok:
-                result = self._send_text(piece)
+        if rest and result.ok:  # 덧붙인 글이 한도를 넘었다
+            result = self._send_pieces(rest, Card(""))
         return result
+
+    def _send_file(self, path: Path) -> Result:
+        """자리를 받고, 올리고, 대화에 붙인다. 붙이기 전에는 아무에게도 보이지 않아서 다시 해도 된다."""
+        try:
+            if not path.is_file():
+                return Result(tr("보낼 파일이 없어요."))
+            with open(path, "rb") as handle:
+                data = handle.read(MAX_UPLOAD + 1)
+        except (OSError, ValueError):
+            return Result(tr("보낼 파일을 읽지 못했어요."))
+        if len(data) > MAX_UPLOAD:
+            return Result(tr(UPLOAD_TOO_BIG), notice=tr(UPLOAD_TOO_BIG))
+        place = self._ask(
+            "files.getUploadURLExternal", {"filename": path.name, "length": len(data)}, self._bot_token, form=True)
+        if place.code == "missing_scope":
+            words = tr(UPLOAD_NOT_ALLOWED) % tr(HOW_TO_ALLOW_FILES)
+            return Result(words, notice=words)
+        if place.state != _DONE:
+            return Result(_explain(place))
+        try:
+            self._inbox.upload(place.result.get("upload_url") or "", data)
+        except FileNotReceived as exc:
+            return Result(tr("슬랙에 파일을 올리지 못했어요. (%s)") % exc.why)
+        shared = {"files": [{"id": place.result.get("file_id"), "title": path.name}], "channel_id": self._chat_id}
+        return self._deliver("files.completeUploadExternal", shared)
 
     def _deliver(self, method: str, params: Dict[str, Any], patient: bool = True) -> Result:
         """patient 가 아니면 한 번만 해 보고 기다리지 않는다."""
         wait = self._send_after - self._clock()
         if wait > 0:
             if not patient or wait > MAX_FLOOD_WAIT:
-                return Result(FLOODED)
+                return Result(tr(FLOODED))
             self._sleep(wait)
         reply = self._ask(method, params, self._bot_token, repeatable=False, retries=RETRIES if patient else 0)
         if reply.retry_after:
             self._send_after = self._clock() + reply.retry_after
         if reply.state == _UNKNOWN:
-            return Result(MAYBE_SENT, unknown=True)
+            return Result(tr(MAYBE_SENT), unknown=True)
         if reply.state == _DONE:
             self._sent_ts = reply.result.get("ts")
         return Result(_explain(reply))
@@ -367,11 +481,20 @@ class SlackPort:
     # 요청
 
     def _ask(
-        self, method: str, params: Dict[str, Any], token: str, repeatable: bool = True, retries: int = RETRIES
+        self,
+        method: str,
+        params: Dict[str, Any],
+        token: str,
+        repeatable: bool = True,
+        retries: int = RETRIES,
+        form: bool = False,
     ) -> _Reply:
-        """repeatable 은 두 번 해도 되는 요청이다. 아니면 결과를 모를 때 다시 하지 않는다."""
+        """repeatable 은 두 번 해도 되는 요청이다. 아니면 결과를 모를 때 다시 하지 않는다.
+
+        form 은 JSON 을 읽지 않는 메서드다.
+        """
         while True:
-            reply = self._ask_once(method, params, token)
+            reply = self._ask_once(method, params, token, form)
             if reply.state == _DONE:
                 return reply
             log.warning("slack_failed what=%s state=%s code=%s", method, reply.state, reply.code)
@@ -381,13 +504,13 @@ class SlackPort:
             retries -= 1
             self._sleep(wait)
 
-    def _ask_once(self, method: str, params: Dict[str, Any], token: str) -> _Reply:
+    def _ask_once(self, method: str, params: Dict[str, Any], token: str, form: bool) -> _Reply:
         """예외를 _Reply 로 바꾼다."""
+        body = urllib.parse.urlencode(params) if form else json.dumps(params)
+        content_type = "application/x-www-form-urlencoded" if form else "application/json; charset=utf-8"
         try:
             request = urllib.request.Request(
-                "%s/%s" % (self._api_base, method),
-                data=json.dumps(params).encode("ascii"),
-                headers={"Content-Type": "application/json; charset=utf-8"},
+                "%s/%s" % (self._api_base, method), data=body.encode("ascii"), headers={"Content-Type": content_type}
             )
             # 다른 주소로 돌려보내져도 토큰은 따라가지 않는다.
             request.add_unredirected_header("Authorization", "Bearer " + token)
@@ -404,19 +527,28 @@ class SlackPort:
             return _Reply(_UNKNOWN)
 
 
+def _remote(shared: Dict[str, Any]) -> Remote:
+    name = shared.get("name") or ""
+    kind = kind_of(shared.get("mimetype") or "", name)
+    if shared.get("media_display_type") == "audio":  # 슬랙에서 녹음한 것은 형식이 영상으로 적히기도 한다
+        kind = "voice"
+    url = shared.get("url_private_download") or shared.get("url_private") or ""
+    return Remote(kind, name, shared.get("size") or 0, url)
+
+
 def _read_tokens(path: Path) -> Tuple[str, str, str]:
     """(봇 토큰, 앱 토큰, 오류 문구). 오류가 있으면 토큰은 빈 문자열이다."""
     try:
         with open(path, encoding="utf-8-sig") as handle:
             if os.name != "nt" and os.fstat(handle.fileno()).st_mode & 0o077:
-                return "", "", TOKEN_FILE_OPEN
+                return "", "", tr(TOKEN_FILE_OPEN)
             tokens = json.load(handle)
         bot, app = tokens["bot_token"], tokens["app_token"]
         if _BOT_TOKEN.fullmatch(bot) and _APP_TOKEN.fullmatch(app):
             return bot, app, ""
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    return "", "", TOKEN_FILE_BAD
+    return "", "", tr(TOKEN_FILE_BAD)
 
 
 def _judge(status: int, retry_after: Optional[str], raw: bytes) -> _Reply:
@@ -462,15 +594,15 @@ def _explain(reply: _Reply, token_refused: str = BOT_TOKEN_REFUSED) -> str:
     if reply.state == _DONE:
         return ""
     if reply.state == _UNSENT:
-        return UNREACHABLE
+        return tr(UNREACHABLE)
     if reply.state == _UNKNOWN:
-        return NO_ANSWER
+        return tr(NO_ANSWER)
     if reply.code in _TOKEN_ERRORS:
         return token_refused
     if reply.code in _CHAT_ERRORS:
-        return FORBIDDEN
-    words = {_FLOOD: FLOODED, "missing_scope": SCOPE_MISSING}
-    return words.get(reply.code, "슬랙이 요청을 거절했어요. (%s)" % reply.code)
+        return tr(FORBIDDEN)
+    words = {_FLOOD: tr(FLOODED), "missing_scope": tr(SCOPE_MISSING)}
+    return words.get(reply.code, tr("슬랙이 요청을 거절했어요. (%s)") % reply.code)
 
 
 # 글
@@ -502,36 +634,41 @@ def _escape(text: str) -> str:
 def _pieces(text: str, limit: int) -> List[str]:
     """바꿔 적은 뒤에도 limit 을 넘지 않게 나눈다. 조각은 바꿔 적기 전의 글이다."""
     text = _CODE_LANGUAGE.sub(r"\1", text)  # 슬랙은 언어 이름을 몰라서 코드의 첫 줄로 보여 준다
-    room = limit
-    while True:
-        pieces = split_text(text, room)
-        longest = max((_units(_escape(piece)) for piece in pieces), default=0)
-        if longest <= limit:
-            return pieces
-        room = room * limit // longest  # 한 글자가 많아야 다섯 칸이 되니 limit 의 1/5 앞에서 끝난다
+    return split_as_sent(text, limit, _escape)
 
 
-def _units(text: str) -> int:
-    return len(text) + sum(char > "\uffff" for char in text)
+def _card_pieces(text: str) -> List[str]:
+    """카드의 글에서는 아무것도 바꾸지 않는다."""
+    return split_as_sent(text, MAX_SECTION, _escape, fences=False)
 
 
 def _card_text(card: Card) -> str:
     """단추에 다 안 들어가는 보기는 글에 모두 적는다."""
     long = ["• " + button.label for button in card.buttons if len(button.label) > MAX_BUTTON_LABEL]
-    return "\n\n".join([card.title] + (["\n".join(long)] if long else []))
+    return mark_invisible("\n\n".join([card.title] + (["\n".join(long)] if long else [])))
 
 
-def _section(text: str) -> Dict[str, Any]:
-    return {"type": "section", "text": {"type": "mrkdwn", "text": _escape(text)}}
+def _written(text: str) -> Dict[str, Any]:
+    """글자 그대로 보인다.
+
+    section 의 mrkdwn 은 별표 둘 사이를 굵게 하고 별표를 없애서, 다른 명령으로 보인다. section 의 plain_text 는
+    줄바꿈과 겹친 빈칸을 없애고 &amp; 를 & 로 바꾼다. 둘 다 진짜 화면에서 확인했다.
+    """
+    return {"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [{"type": "text", "text": text}]}]}
 
 
 def _button_rows(buttons: Sequence[Button]) -> List[Dict[str, Any]]:
     elements = [
-        {"type": "button", "action_id": button.id, "text": {"type": "plain_text", "text": _short(button.label)}}
+        {"type": "button", "action_id": button.id, "text": _label(button)}
         for button in buttons
     ]
     rows = range(0, len(elements), BUTTONS_PER_ROW)
     return [{"type": "actions", "elements": elements[start : start + BUTTONS_PER_ROW]} for start in rows]
+
+
+def _label(button: Button) -> Dict[str, Any]:
+    """emoji 를 켜 두면 :x: 가 그림이 된다."""
+    return {"type": "plain_text", "text": _short(mark_invisible(button.label)), "emoji": False}
 
 
 def _short(label: str) -> str:

@@ -33,7 +33,8 @@ class Result:
 OK = Result()
 
 
-def _clean_file_name(name: str) -> str:
+def clean_file_name(name: str) -> str:
+    """남이 지은 이름에서 폴더 나눔과 보이지 않는 글자를 뺀다."""
     kept = [ch for ch in name if ch not in "/\\" and unicodedata.category(ch) not in _NOT_IN_FILE_NAME]
     return "".join(kept).strip()[:MAX_FILE_NAME].rstrip()
 
@@ -49,9 +50,10 @@ class Inbound:
     press_id: str = ""
     nonce: str = ""  # 메신저 업데이트 id. 비어 있으면 뼈대가 받지 않는다
     file_name: str = ""  # 보낸 사람이 붙인 이름. 보여 주기만 하고 경로로 쓰지 않는다
+    more: Tuple[Attachment, ...] = ()  # 한 글에 파일이 여럿일 때 둘째부터
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "file_name", _clean_file_name(self.file_name))
+        object.__setattr__(self, "file_name", clean_file_name(self.file_name))
 
 
 @dataclass(frozen=True)
@@ -82,7 +84,7 @@ class Attachment:
     file_name: str = ""  # Inbound.file_name 과 같다
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "file_name", _clean_file_name(self.file_name))
+        object.__setattr__(self, "file_name", clean_file_name(self.file_name))
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,8 @@ class Capabilities:
     approval: bool = False
     typing: bool = False
     windows_native: bool = False
+    send_files: bool = False  # AI 가 표시한 파일을 메신저로 보낸다. 켜면 work_dir 도 있어야 한다
+    stop: bool = False  # 하던 일을 멈출 수 있다
 
 
 @dataclass(frozen=True)
@@ -122,7 +126,7 @@ class PendingResult:
 class FinalResult:
     kind: ClassVar[str] = "final"
     text: str = ""
-    files: Tuple[str, ...] = ()
+    files: Tuple[str, ...] = ()  # AI 가 보내겠다고 한 것만. 뼈대가 text 끝의 표시와 똑같이 거르고 묻는다
 
 
 @dataclass(frozen=True)

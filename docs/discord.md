@@ -14,6 +14,7 @@
 
 ## 알아 둘 것
 
+- 사진·파일·음성은 하나에 20MB 까지 받는다. 한 글에 여럿을 같이 보내도 된다. 하나라도 못 받으면 그 글은 통째로 전달하지 않고 알려 준다. 권한을 더 줄 필요는 없다.
 - 글 읽기 허가(Message Content Intent)는 켜지 않아도 된다. 끈 채로 써 봤다. 코드를 보냈는데 아무 일이 없으면 **Bot** → **Privileged Gateway Intents** 에서 켜고 `unified-bridge setup` 을 다시 한다.
 - 브릿지를 끈 동안 보낸 글은 다시 켜도 오지 않는다.
 
@@ -37,7 +38,7 @@
 
 ## 확인한 곳
 
-만들기, 서버에 넣기, 연결하기는 2026-12-23 에 진짜 화면에서 했다. 한국어로 본 것이라, 영어 이름 가운데 None, Scopes, OAuth2 URL Generator, Authorize, Delete App 은 화면에서 확인하지 못했다. 아래는 공식 문서로 확인했다.
+만들기, 서버에 넣기, 연결하기는 2026-12-23 에 진짜 화면에서 했다. 사진·파일·음성은 2026-12-24 에 `claude-discord` 로 써 봤다. 디스코드에서 녹음한 음성 메시지는 보내 보지 못했고, 음성 파일을 올려서 봤다. 한국어로 본 것이라, 영어 이름 가운데 None, Scopes, OAuth2 URL Generator, Authorize, Delete App 은 화면에서 확인하지 못했다. 아래는 공식 문서로 확인했다.
 
 - 이용약관과 정책(2024-07-08 시행): <https://support-dev.discord.com/hc/articles/8562894815383> · <https://support-dev.discord.com/hc/articles/8563934450327>
 - Interactions Endpoint URL: <https://docs.discord.com/developers/interactions/overview>

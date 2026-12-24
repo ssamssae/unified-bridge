@@ -9,11 +9,12 @@ from functools import partial
 from pathlib import Path
 from typing import List, Tuple
 
-from . import Env, SetupError, say
+from ..language import tr
+from . import Env, SetupError, say, service
 from .accounts import ACCOUNTS, Slot
-from .local_server import check as check_model
+from .local_server import check as check_model, senses
 from .store import Store, messenger_of, tool_of
-from .tool_windows import WORDS, look
+from .tool_windows import look, words_of
 
 
 def doctor(env: Env, store: Store, combo: str) -> bool:
@@ -21,10 +22,11 @@ def doctor(env: Env, store: Store, combo: str) -> bool:
     say(combo)
     healthy = True
     for title, check in (
-        ("설정 파일 권한", _permissions),
-        *((slot.name, partial(_token, slot)) for slot in ACCOUNTS[messenger_of(combo)].slots),
-        ("로컬 모델", _model) if tool_of(combo) == "local" else (WORDS[tool_of(combo)].name + " 창", _window),
-        ("브릿지", _running),
+        (tr("설정 파일 권한"), _permissions),
+        *((tr(slot.name), partial(_token, slot)) for slot in ACCOUNTS[messenger_of(combo)].slots),
+        (tr("로컬 모델"), _model) if tool_of(combo) == "local" else (words_of(tool_of(combo)).name + tr(" 창"), _window),
+        (tr("브릿지"), _running),
+        *(((tr("자동 시작"), service.check),) if service.registered(env, combo) else ()),
     ):
         try:
             ok, text = check(env, store, combo)
@@ -37,7 +39,7 @@ def doctor(env: Env, store: Store, combo: str) -> bool:
 
 def _permissions(env: Env, store: Store, combo: str) -> Tuple[bool, str]:
     if env.windows:
-        return False, "윈도에서는 아직 확인하지 못해요."
+        return False, tr("윈도에서는 아직 확인하지 못해요.")
     wanted = ((store.folder(combo), "700"), (store.token_file(combo), "600"), (store.config_file(combo), "600"))
     missing: List[str] = []
     fixes: List[str] = []
@@ -47,10 +49,10 @@ def _permissions(env: Env, store: Store, combo: str) -> Tuple[bool, str]:
         elif _open_to_others(path):
             fixes.append("chmod %s %s" % (mode, shlex.quote(str(path))))
     if missing:
-        return False, "없는 파일이 있어요: %s. setup 으로 다시 설치해 주세요." % ", ".join(missing)
+        return False, tr("없는 파일이 있어요: %s. setup 으로 다시 설치해 주세요.") % ", ".join(missing)
     if fixes:
-        return False, "다른 사용자도 볼 수 있어요. 고치기: " + " && ".join(fixes)
-    return True, "나만 볼 수 있어요."
+        return False, tr("다른 사용자도 볼 수 있어요. 고치기: ") + " && ".join(fixes)
+    return True, tr("나만 볼 수 있어요.")
 
 
 def _open_to_others(path: Path) -> bool:
@@ -60,27 +62,32 @@ def _open_to_others(path: Path) -> bool:
 def _token(slot: Slot, env: Env, store: Store, combo: str) -> Tuple[bool, str]:
     account = ACCOUNTS[messenger_of(combo)]
     reply = account.check(env, slot.key, store.tokens(combo)[slot.key])
-    return not reply.error, reply.error or "%s 받아 줬어요." % account.subject
+    trouble = reply.error or reply.missing
+    return not trouble, trouble or tr("%s 받아 줬어요.") % tr(account.subject)
 
 
 def _window(env: Env, store: Store, combo: str) -> Tuple[bool, str]:
     config = store.load(combo)
-    words = WORDS[config.tool]
+    words = words_of(config.tool)
     place = config.agent_session.lstrip("=")
-    capabilities, reason = look(env, config.tool, config.agent_session)
+    capabilities, reason = look(env, config.tool, config.agent_session, config.folder)
     if capabilities:
-        return True, "%s 에 %s 떠 있어요." % (place, words.subject)
+        return True, tr("%s 에 %s 떠 있어요.") % (place, words.subject)
     if reason:
         return False, "%s — %s" % (place, reason)
-    return False, "%s 에 %s 없어요. 그 창에서 %s 켜거나 setup 을 다시 해 주세요." % (
+    return False, tr("%s 에 %s 없어요. 그 창에서 %s 켜거나 setup 을 다시 해 주세요.") % (
         place, words.subject, words.object)
 
 
 def _model(env: Env, store: Store, combo: str) -> Tuple[bool, str]:
-    return check_model(env, store.load(combo).agent_session)
+    session = store.load(combo).agent_session
+    ok, text = check_model(env, session)
+    if ok and ACCOUNTS[messenger_of(combo)].receives_files:
+        text += "\n" + senses(env, session)
+    return ok, text
 
 
 def _running(env: Env, store: Store, combo: str) -> Tuple[bool, str]:
     if store.running(combo):
-        return True, "켜져 있어요."
-    return False, "꺼져 있어요. 켜려면 run %s" % combo
+        return True, tr("켜져 있어요.")
+    return False, tr("꺼져 있어요. 켜려면 unified-bridge run %s") % combo

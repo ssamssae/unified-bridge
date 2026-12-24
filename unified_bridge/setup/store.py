@@ -2,6 +2,7 @@
 
 ~/.config/unified-bridge/<조합>/token.json, config.json   폴더 0700, 파일 0600
 ~/.config/unified-bridge/backups/<조합>-<때>/             덮어쓸 때 옮겨 둔 옛 폴더
+~/.config/unified-bridge/settings.json                    화면의 언어. 조합들이 같이 쓴다
 ~/.local/state/unified-bridge/                            Bridge 의 state_dir. 조합들이 같이 쓴다
 """
 
@@ -14,16 +15,17 @@ import shutil
 import tempfile
 import time
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Mapping, Optional
 
+from ..language import LANGUAGES, tr
 from ..locks import FileLock
 from ..state import ensure_private_dir
-from . import READY_COMBOS, SetupError
+from . import OLD_COMBOS, READY_COMBOS, SetupError
 from .accounts import ACCOUNTS, Slot
 
-RUNNING = "이 조합의 브릿지가 켜져 있어요. 먼저 끄고 다시 해 주세요."
+RUNNING = "이 조합의 브릿지가 켜져 있어요. 먼저 끄고 다시 해 주세요. 자동 시작으로 켠 것은 unified-bridge service uninstall <조합> 으로 꺼요."
 CONFIG_BAD = "설정 파일(config.json)이 없거나 깨졌어요. setup 으로 다시 설치해 주세요."
 TOKEN_BAD = "토큰 파일(token.json)이 없거나 깨졌어요. setup 으로 다시 설치해 주세요."
 
@@ -40,12 +42,14 @@ class Config:
     chat_id: str
     sender_id: str
     pairing_code: str  # 이미 쓴 코드. 늦게 또 온 코드 글을 AI 에게 넘기지 않으려고 적어 둔다
+    folder: str = ""  # 설치할 때 AI 가 켜져 있던 폴더. 로컬 모델과, 이것을 적기 전에 설치한 조합은 비어 있다
 
 
 class Store:
     def __init__(self, home: Path) -> None:
         self._base = home / ".config" / "unified-bridge"
         self._backups = self._base / "backups"
+        self._settings = self._base / "settings.json"
         self.state_dir = home / ".local" / "state" / "unified-bridge"
 
     def folder(self, combo: str) -> Path:
@@ -61,29 +65,51 @@ class Store:
         return os.path.lexists(self.folder(combo))
 
     def combos(self) -> List[str]:
-        return [combo for combo in READY_COMBOS if self.exists(combo)]
+        return [combo for combo in (*READY_COMBOS, *OLD_COMBOS) if self.exists(combo)]
+
+    def language(self) -> str:
+        """저장한 언어. 저장한 적이 없으면 빈 문자열."""
+        try:
+            chosen = json.loads(self._settings.read_text(encoding="utf-8"))["language"]
+        except (OSError, ValueError, KeyError, TypeError):
+            chosen = ""
+        if chosen in LANGUAGES:
+            return chosen
+        return "ko" if self.combos() else ""  # 언어를 고르는 기능이 없을 때 설치한 사람의 화면은 그대로 둔다
+
+    def save_language(self, language: str) -> None:
+        ensure_private_dir(self._base)
+        fresh = self._base / (".new-" + secrets.token_hex(4))
+        _write(fresh, {"language": language})
+        os.replace(fresh, self._settings)
 
     def load(self, combo: str) -> Config:
-        data = _read(self.config_file(combo), CONFIG_BAD)
+        data = _read(self.config_file(combo), tr(CONFIG_BAD))
         try:
             config = Config(**data)
         except TypeError:
-            raise SetupError(CONFIG_BAD) from None
-        values = asdict(config).values()
-        if not all(isinstance(value, str) and value.strip() for value in values):
-            raise SetupError(CONFIG_BAD)
+            raise SetupError(tr(CONFIG_BAD)) from None
+        values = asdict(config)
+        if not all(isinstance(value, str) and (value.strip() or name == "folder") for name, value in values.items()):
+            raise SetupError(tr(CONFIG_BAD))
         if "%s-%s" % (config.tool, config.messenger) != combo:
-            raise SetupError(CONFIG_BAD)
+            raise SetupError(tr(CONFIG_BAD))
         return config
+
+    def save_folder(self, combo: str, folder: str) -> None:
+        """AI 의 폴더만 바꾼다. 켜져 있는 브릿지는 다음 글을 받을 때 읽는다."""
+        fresh = self.folder(combo) / (".new-" + secrets.token_hex(4))
+        _write(fresh, asdict(replace(self.load(combo), folder=folder)))
+        os.replace(fresh, self.config_file(combo))
 
     def tokens(self, combo: str) -> Dict[str, str]:
         """칸 이름 -> 토큰. 텔레그램과 디스코드는 하나, 슬랙은 둘이다."""
-        data = _read(self.token_file(combo), TOKEN_BAD)
+        data = _read(self.token_file(combo), tr(TOKEN_BAD))
         tokens = {}
         for slot in ACCOUNTS[messenger_of(combo)].slots:
             token = data.get(slot.key)
             if not isinstance(token, str) or not slot.shape.fullmatch(token):
-                raise SetupError(TOKEN_BAD)
+                raise SetupError(tr(TOKEN_BAD))
             tokens[slot.key] = token
         return tokens
 
@@ -142,7 +168,7 @@ class Store:
         """그동안 브릿지가 켜지지 못하게 잠근다. 이미 켜져 있으면 SetupError."""
         lock = FileLock(self._combo_state(combo) / "bridge.lock")
         if lock.path.exists() and not lock.acquire():
-            raise SetupError(RUNNING)
+            raise SetupError(tr(RUNNING))
         try:
             yield
         finally:
@@ -150,6 +176,14 @@ class Store:
 
     def _combo_state(self, combo: str) -> Path:
         return self.state_dir / "combos" / combo
+
+    # 자동 시작이 남기는 것. 조합의 폴더에 있어서 조합을 지우면 같이 지워진다.
+
+    def service_note(self, combo: str) -> Path:
+        return self._combo_state(combo) / "service.json"
+
+    def service_log(self, combo: str) -> Path:
+        return self._combo_state(combo) / "service.log"
 
     # 지우기
 
@@ -175,6 +209,8 @@ class Store:
                 if not _remove_if_empty(folder):
                     kept.append(folder)
             _remove_if_empty(self._backups)
+            if not self.combos() and os.path.lexists(self._settings):
+                os.unlink(self._settings)
             _remove_if_empty(self._base)
         if not self.combos():  # 다른 조합은 나눠 쓰는 폴더가 비어 있어도 곧 쓸 수 있다
             for folder in (self.state_dir / "combos", self.state_dir / "locks", self.state_dir):

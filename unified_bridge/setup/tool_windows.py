@@ -5,14 +5,13 @@
 
 from __future__ import annotations
 
-import os
 import re
-import shutil
 import subprocess
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
+from ..invisible import mark_invisible, mark_odd_spaces
+from ..language import tr
 from ..ports import ToolRefused
-from ..tools.cursor_record import program_of
 from ..types import Capabilities
 from . import Env, SetupError, printable
 
@@ -24,15 +23,16 @@ class Words(NamedTuple):
     subject: str
     object: str
     command: str = ""  # 터미널에서 켜는 명령
+    old_command: str = ""  # 이름이 바뀌기 전의 명령
 
 
 WORDS = {
     "claude": Words("클로드", "클로드가", "클로드를", "claude"),
     "codex": Words("코덱스", "코덱스가", "코덱스를", "codex"),
-    "cursor": Words("커서", "커서가", "커서를", "cursor-agent"),
-    "grok": Words("그록", "그록이", "그록을", "grok"),
+    "grok": Words("그록 빌드", "그록 빌드가", "그록 빌드를", "grok", "cursor-agent"),
     "local": Words("로컬 모델", "로컬 모델이", "로컬 모델을"),
 }
+WORDS["cursor"] = WORDS["grok"]  # 이름이 바뀌기 전에 설치한 조합
 
 _HOW_TO_START = """{subject} 떠 있는 tmux 창을 찾지 못했어요. 이렇게 켠 뒤 setup 을 다시 해 주세요.
 
@@ -43,11 +43,9 @@ _HOW_TO_START = """{subject} 떠 있는 tmux 창을 찾지 못했어요. 이렇�
 TMUX_MISSING = "tmux 가 없어요. tmux 를 설치한 뒤 다시 해 주세요."
 TMUX_SILENT = "tmux 가 답하지 않아요. 잠시 뒤에 다시 해 주세요."
 PS_FAILED = "떠 있는 프로그램 목록을 읽지 못했어요. ps 명령이 되는지 봐 주세요."
-CURSOR_IS_GROK = """커서가 떠 있는 tmux 창을 찾지 못했어요. 이 컴퓨터의 cursor-agent 명령은 커서가 아니라 그록을 켜요.
-그렇게 켠 창에는 붙지 않아요. 진짜 커서를 켠 뒤 setup 을 다시 하거나, setup 에서 그록을 골라 주세요."""
 
-# 이름은 그 도구인데 속은 다르거나 확인하지 못한 창. 부품이 말한 까닭을 그대로 보여 준다.
-_LOOKALIKE = ("grok_in_window", "program_unverified")
+# 이름은 그 도구인데 속을 확인하지 못한 창. 부품이 말한 까닭을 그대로 보여 준다.
+_LOOKALIKE = ("program_unverified", "folder_changed")
 
 _TIMEOUT = 5.0
 # 세션 이름에는 콜론이 들어갈 수 없다. 폴더 이름에는 무엇이든 들어갈 수 있어서 맨 뒤에 둔다.
@@ -60,14 +58,17 @@ class ToolWindow(NamedTuple):
     label: str
     capabilities: Optional[Capabilities] = None  # None 이면 붙지 않는 창이다
     reason: str = ""  # 붙지 않는 까닭
+    folder: str = ""
+
+
+def words_of(tool: str) -> Words:
+    """지금 언어의 이름들."""
+    return Words(*map(tr, WORDS[tool]))
 
 
 def how_to_start(tool: str) -> str:
-    words = WORDS[tool]
-    path = shutil.which(words.command)
-    if tool == "cursor" and path and program_of((os.path.realpath(path),)) == "grok":
-        return CURSOR_IS_GROK
-    return _HOW_TO_START.format(subject=words.subject, session=tool, command=words.command)
+    words = words_of(tool)
+    return tr(_HOW_TO_START).format(subject=words.subject, session=tool, command=words.command)
 
 
 def find_windows(env: Env, tool: str) -> List[ToolWindow]:
@@ -84,25 +85,40 @@ def find_windows(env: Env, tool: str) -> List[ToolWindow]:
         target = "=%s:%s" % (session, place)
         capabilities, reason = look(env, tool, target)
         if capabilities or reason:
-            home = str(env.home)
-            if folder == home or folder.startswith(home + "/"):
-                folder = "~" + folder[len(home):]
-            label = printable("%s:%s  %s" % (session, place, folder))
-            found[pane] = ToolWindow(target, label, capabilities, reason)
+            label = printable("%s:%s  %s" % (session, place, shown_folder(env, folder)))
+            found[pane] = ToolWindow(target, label, capabilities, reason, folder)
     return list(found.values())
 
 
-def look(env: Env, tool: str, target: str) -> Tuple[Optional[Capabilities], str]:
+def look(env: Env, tool: str, target: str, folder: str = "") -> Tuple[Optional[Capabilities], str]:
     """(그 창의 도구가 할 수 있는 일, 붙지 않는 까닭). 브릿지가 켜질 때 하는 검사와 같다.
 
     그 도구가 없는 창이면 둘 다 비어 있다.
     """
     try:
-        return env.tool(tool, target).capabilities(), ""
+        return env.tool(tool, target, lambda: folder).capabilities(), ""
     except ToolRefused as exc:
         if str(exc) == "ps_failed":
-            raise SetupError(PS_FAILED) from None
-        return None, exc.notice if str(exc) in _LOOKALIKE else ""
+            raise SetupError(tr(PS_FAILED)) from None
+        return None, tr(exc.notice) if str(exc) in _LOOKALIKE else ""
+
+
+def folder_now(env: Env, tool: str, target: str) -> str:
+    """그 자리에 지금 떠 있는 AI 가 켜진 폴더. AI 가 없거나 모르면 빈 문자열."""
+    part = env.tool(tool, target)
+    try:
+        part.capabilities()
+    except ToolRefused:
+        return ""
+    return part.work_dir()
+
+
+def shown_folder(env: Env, folder: str) -> str:
+    """홈은 ~ 로 줄이고, 안 보이는 글자는 [U+200B] 처럼 적는다. 그래야 그런 글자만 다른 두 폴더를 가릴 수 있다."""
+    home = str(env.home)
+    if folder == home or folder.startswith(home + "/"):
+        folder = "~" + folder[len(home):]
+    return mark_odd_spaces(mark_invisible(folder)).replace("\n", "[U+000A]").replace("\t", "[U+0009]")
 
 
 def _list_panes(env: Env) -> List[str]:
@@ -116,9 +132,9 @@ def _list_panes(env: Env) -> List[str]:
             timeout=_TIMEOUT,
         )
     except FileNotFoundError:
-        raise SetupError(TMUX_MISSING) from None
+        raise SetupError(tr(TMUX_MISSING)) from None
     except (OSError, subprocess.SubprocessError):
-        raise SetupError(TMUX_SILENT) from None
+        raise SetupError(tr(TMUX_SILENT)) from None
     if done.returncode != 0:
         return []  # tmux 가 켜져 있지 않다
     return done.stdout.decode("utf-8", "replace").split("\n")

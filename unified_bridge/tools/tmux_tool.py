@@ -9,19 +9,49 @@ import logging
 import secrets
 import subprocess
 import time
-from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple, Type
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple, Type
 
+from ..language import tr
 from ..ports import ToolRefused
-from ..types import Turn
+from ..types import QuestionResult, Turn
 from .terminal_text import clean
 
-_ATTACHMENT_LABELS = {"photo": "사진", "file": "파일", "voice": "음성"}
+# 받은 파일을 AI 에게 알리는 줄. (경로, 이름)
+_ATTACHMENT_LINES = {"photo": '[사진: "%s"%s]', "file": '[파일: "%s"%s]', "voice": '[음성: "%s"%s]'}
+
+# 뒤에는 뼈대가 「컴퓨터에서 답해 주세요」를 붙인다.
+UNKNOWN_TEXT = "컴퓨터의 AI 창에 모르는 화면이 떠 있어서 더 읽지 못하고 있어요. 무언가를 묻는 화면일 수 있어요."
+UNKNOWN_SECONDS = 30.0  # 다시 그리는 중이거나 사람이 잠깐 연 화면으로 볼 때까지
+FOLDER_CHANGED_TEXT = (
+    "연결한 창의 자리에 다른 폴더의 AI 가 떠 있어서 붙지 않았어요. 연결할 때와 같은 폴더에서 AI 를 켜 주세요. "
+    "지금 폴더에서 쓰려면 컴퓨터에서 unified-bridge run <조합> 을 한 번 쳐서 바꿀 수 있어요."
+)
+
+
+def anywhere() -> str:
+    """정해 둔 폴더가 없다."""
+    return ""
 
 
 class Window(NamedTuple):
     pane: str
     scrolled: bool
     pid: int  # 창 앞에서 도는 그 도구
+
+
+@dataclass
+class Hold:
+    """붙은 창. 칸 번호는 앞의 칸을 닫으면 당겨져서 다른 창을 가리킨다. 그래서 %번호 로 붙들어 둔다.
+
+    saved 는 설정에 적힌 폴더를 읽는다. 켜져 있는 동안에도 사람이 바꿀 수 있어서 견줄 때마다 부른다. 적기 전에 설치한
+    사람은 비어 있고, 그러면 처음 붙은 창의 폴더(folder)와 견준다.
+    """
+
+    pane: str = ""
+    pid: int = 0
+    folder: str = ""
+    saved: Callable[[], str] = field(default=anywhere)
 
 
 class TmuxTool:
@@ -34,12 +64,15 @@ class TmuxTool:
     _tmux_refused: Type[ToolRefused]  # tmux 가 0 이 아닌 값으로 끝났다. _error 의 하위 클래스다
     _step: float  # 다시 보기까지 쉬는 초
 
-    def __init__(self, target: str, tmux: Sequence[str], ps: Sequence[str]) -> None:
+    def __init__(
+        self, target: str, tmux: Sequence[str], ps: Sequence[str], folder: Callable[[], str] = anywhere
+    ) -> None:
         if not target.strip():
             raise ValueError("target is empty")
         self._target = exact_target(target.strip())
         self._tmux_command = tuple(tmux)
         self._ps_command = tuple(ps)
+        self._hold = Hold(saved=folder)
 
     @staticmethod
     def _is_tool(args: str) -> bool:
@@ -50,6 +83,32 @@ class TmuxTool:
         raise NotImplementedError
 
     # 창과 프로세스
+
+    def here(self) -> bool:
+        """창에 그 도구가 떠 있는가."""
+        return self._locate() is not None
+
+    def _locate(self) -> Optional[Window]:
+        """붙들어 둔 창. 거기에 그 도구가 없으면 설치할 때 고른 자리를 본다."""
+        if self._hold.pane:
+            try:
+                window = self._window(self._hold.pane)
+            except self._tmux_refused:
+                window = None  # 그 칸이 닫혔다
+            if window is not None:
+                return window
+        return self._window(self._target)
+
+    def _attach(self) -> Optional[Window]:
+        """글을 넣을 창. 처음 붙거나, 그 도구가 새로 켜졌거나, 다른 칸이면 정해 둔 폴더일 때만 붙는다."""
+        window, hold = self._locate(), self._hold
+        if window is None or (window.pane, window.pid) == (hold.pane, hold.pid):
+            return window
+        folder, wanted = self._folder(window.pane), hold.saved() or hold.folder
+        if (hold.pane or wanted) and (not folder or folder != wanted):
+            raise self._failure("folder_changed")
+        hold.pane, hold.pid, hold.folder = window.pane, window.pid, folder
+        return window
 
     def _window(self, target: str) -> Optional[Window]:
         """창이 없거나, 죽었거나, 앞에서 도는 프로그램이 그 도구가 아니면 None."""
@@ -91,6 +150,30 @@ class TmuxTool:
         except self._error:
             return None
         return now is not None and now.pid == window.pid
+
+    def work_dir(self) -> str:
+        """그 도구가 켜진 폴더. 도구가 셸에서 cd 해도 바뀌지 않는다. 모르면 빈 문자열."""
+        return self._hold.pane and self._folder(self._hold.pane) or self._folder(self._target)
+
+    def _folder(self, target: str) -> str:
+        try:
+            return self._tmux("display-message", "-p", "-t", target, "#{pane_current_path}").rstrip("\n")
+        except self._error:
+            return ""
+
+    # 모르는 화면
+
+    @staticmethod
+    def _unknown(turn: Any, unknown: bool, seconds: float = UNKNOWN_SECONDS) -> Optional[QuestionResult]:
+        """아는 것이 하나도 없는 화면이 이어지면 알릴 말. AI 도구의 판이 올라 창의 모양이 바뀌면 이렇게 된다."""
+        now = time.monotonic()
+        if not unknown:
+            turn.unknown_since = None
+        elif turn.unknown_since is None:
+            turn.unknown_since = now
+        elif now - turn.unknown_since >= seconds:
+            return QuestionResult(prompt=tr(UNKNOWN_TEXT))
+        return None
 
     # 화면과 키
 
@@ -172,8 +255,8 @@ def with_attachments(turn: Turn, error: Type[ToolRefused]) -> str:
         if clean(attachment.local_path) != attachment.local_path or "\n" in attachment.local_path:
             raise error("bad_attachment_path")
         name = attachment.file_name.replace('"', "'")
-        lines.append('[%s: "%s"%s]' % (
-            _ATTACHMENT_LABELS[attachment.kind], attachment.local_path, ', 이름: "%s"' % name if name else ""
+        lines.append(tr(_ATTACHMENT_LINES[attachment.kind]) % (
+            attachment.local_path, tr(', 이름: "%s"') % name if name else ""
         ))
     text = "\n".join(line for line in lines if line)
     if not text.strip():

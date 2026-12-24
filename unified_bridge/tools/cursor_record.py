@@ -180,16 +180,28 @@ class Conversation:
         self._cursor_dir = cursor_dir
         self._photos = tuple(compact(path) for path in photos)
         self._prompt = self._key(prompt)
-        self._chat, self._store = next(iter(chats.items()), ("", ""))
+        self._chat, self.store = next(iter(chats.items()), ("", ""))
         self._joined = not chats  # 글을 넣은 뒤에 열린 대화다
         self._file = _JsonLines(None)
         self._rows: List[Row] = []
         self._read()
         self._before = len(self._ours())  # 우리가 넣기 전부터 있던 같은 글의 수
 
+    def aborted_at(self) -> int:
+        """기록이 「중단」으로 끝나 있으면 그렇게 적은 때, 아니면 0.
+
+        멈출 때마다 새로 적는다. 앞의 턴도 중단으로 끝났으면 내용은 그대로이고 때만 바뀐다.
+        """
+        if not (self._rows and self._rows[-1].kind == "end" and self._rows[-1].text == "aborted"):
+            return 0
+        try:
+            return self._file.path.stat().st_mtime_ns if self._file.path else 0
+        except OSError:
+            return 0
+
     def answer(self) -> str:
         """받아 둔 답. 뒤에 붙은 생각은 뺀다. 저장 파일을 읽으므로 턴을 끝낼 때만 부른다."""
-        return _without_thought(self.log.answer, self._store) if self.log.answer else ""
+        return _without_thought(self.log.answer, self.store) if self.log.answer else ""
 
     def follow(self, chats: Optional[Mapping[str, str]]) -> None:
         """새로 쓰인 줄을 읽는다. chats 는 그 창이 지금 열어 둔 대화이고, 모르면 None 이다."""
@@ -197,7 +209,7 @@ class Conversation:
             if self.log.started:
                 self.left = True
             elif len(chats) == 1:
-                [(self._chat, self._store)] = chats.items()
+                [(self._chat, self.store)] = chats.items()
                 self._joined, self._before = True, 0
                 self._file, self._rows = _JsonLines(None), []
         if self._read():

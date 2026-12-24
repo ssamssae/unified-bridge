@@ -5,6 +5,10 @@
 
 입력칸이 보이면 질문 화면도 승인 화면도 아니다. 두 화면은 입력칸을 덮는다. 그래서 답변
 글에 「1. Yes」 같은 줄이 있어도 입력칸이 보이는 한 승인 화면으로 읽지 않는다.
+
+창 위에는 지난 대화가 그대로 보이고, 거기에는 AI 가 무엇이든 적을 수 있다. 허가 창을 질문으로 읽으면
+사용자는 다른 것을 보고 허락하게 된다. 그래서 허가 창인지부터 보고, 질문은 창의 가로줄 바로 밑에 머리가
+있을 때만 읽는다. 대화의 글은 두 칸 들여 그려서 첫 칸부터 그은 가로줄이 될 수 없다.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import FrozenSet, List, Optional, Tuple
 
+from .claude_permit import Permit, asks_trust, read_permit
 from .terminal_text import cells, compact
 
 _RULE = re.compile(r"[─▔]{8,}")
@@ -28,6 +33,9 @@ _TABS = re.compile(r"^\s*←\s.*→$|^\s*Ask {2,}\S.*\sSubmit$")
 _CLIPPED = re.compile(r"^[↑↓] \d+ more lines?(?: · \+\d+ more options?)?$")
 _MORE_OPTIONS = re.compile(r"\+\d+ more options?$")
 _TITLE_ROW = re.compile(r"^─* \S.* ─+$")
+# 창이 낮으면 입력칸의 위나 아래를 접는다. 윗줄에는 대화 이름이 이어서 나올 수 있고, 이름이 길면 사이의 가로줄이 없다.
+_FOLDED_ABOVE = re.compile(r"─+ ↑ (\d+) more .*─")
+_FOLDED_BELOW = re.compile(r"─+ ↓ (\d+) more ─+")
 _REVIEW = "Ready to submit your answers?"
 _REVIEW_LABELS = ("Submit answers", "Cancel")
 
@@ -81,16 +89,37 @@ class ScreenQuestion:
 
     @property
     def key(self) -> Tuple[str, ...]:
-        """커서와 체크가 움직여도 같은 질문이면 같은 값."""
-        return (compact(self.title),) + tuple(compact(option.label) for option in self.options)
+        """커서와 체크가 움직여도 같은 질문이면 같은 값. 제목과 보기 이름이 같아도 설명이 다르면 다른 질문이다.
+
+        미리보기가 있는 질문은 설명 자리에 상자의 조각이 섞일 수 있어서 설명을 보지 않는다.
+        """
+        return (plain(self.title),) + tuple(
+            plain(option.label if self.preview else option.label + option.detail) for option in self.options)
+
+
+@dataclass(frozen=True)
+class Box:
+    """입력칸의 모양."""
+
+    columns: int  # 창의 너비
+    rows: int  # 접힌 줄까지 센 수
+    above: int = 0  # 위로 접혀 보이지 않는 줄의 수
+    below: int = 0
+
+    @property
+    def folded(self) -> bool:
+        return bool(self.above or self.below)
 
 
 @dataclass(frozen=True)
 class Screen:
-    composer: Optional[str]  # 입력칸에 사람이 친 글. 칸이 안 보이면 None
+    composer: Optional[str]  # 입력칸에 사람이 친 글. 접혔으면 보이는 부분만이다. 칸이 안 보이면 None
     working: bool
     question: Optional[ScreenQuestion]
     approval: bool
+    permit: Optional[Permit] = None  # 아는 모양의 허가 창. approval 인데 None 이면 모르는 모양이다
+    trust: bool = False  # 처음 연 폴더를 믿을지 묻는다
+    box: Optional[Box] = None  # 입력칸이 보일 때만 있다
 
 
 def read_screen(captured: str) -> Screen:
@@ -98,39 +127,59 @@ def read_screen(captured: str) -> Screen:
     lines = ["".join(ch for ch, _ in row).replace("\u00a0", " ").rstrip() for row in rows]
     while lines and not lines[-1]:
         lines.pop()
-    composer = _composer(rows, lines)
+    composer, box = _composer(rows, lines)
     live = "\n".join(lines[-_LIVE_LINES:])
     working = bool(_WORKING.search(live))
     if composer is not None:
-        return Screen(composer, working, None, False)
-    question = _question(lines)
-    approval = question is None and bool(_APPROVAL.search(live))
-    return Screen(None, working, question, approval)
+        return Screen(composer, working, None, False, box=box)
+    # 허가 창에서는 보통 빈칸이 아닌 빈칸(U+00A0)이 그대로 있어야 명령에 든 것을 알아본다.
+    exact = ["".join(ch for ch, _ in row).rstrip(" ") for row in rows]
+    permit = read_permit(_without_name(exact[:len(lines)]))
+    question = _question(lines) if permit is None else None
+    approval = permit is not None or question is None and bool(_APPROVAL.search(live))
+    return Screen(None, working, question, approval, permit, asks_trust(lines))
 
 
-def _composer(rows: List[List[Tuple[str, bool]]], lines: List[str]) -> Optional[str]:
-    """가로줄 사이에서 「❯」로 시작하는 입력칸. 흐린 글씨는 제안 글이라 빈 칸으로 본다."""
+def _composer(rows: List[List[Tuple[str, bool]]], lines: List[str]) -> Tuple[Optional[str], Optional[Box]]:
+    """가로줄 사이의 입력칸. 첫 줄은 「❯」로 시작하고, 위가 접혔으면 그 줄은 보이지 않는다.
+
+    흐린 글씨는 제안 글이라 빈 칸으로 본다.
+    """
     for top in range(len(lines) - 1, 0, -1):
+        above = _FOLDED_ABOVE.fullmatch(lines[top - 1])
         # 윗줄에는 대화 이름이 들어갈 수 있다. 이름이 길면 가로줄 한 칸만 남는다.
-        if not lines[top].startswith("❯") or _OPTION.match(lines[top]) or not lines[top - 1].endswith("─"):
+        first = lines[top].startswith("❯") and not _OPTION.match(lines[top]) and lines[top - 1].endswith("─")
+        if above is None and not first:
             continue
-        bottom = next((i for i in range(top + 1, len(lines)) if _RULE.fullmatch(lines[i])), None)
+        ends = (i for i in range(top + 1, len(lines)) if _RULE.fullmatch(lines[i]) or _FOLDED_BELOW.fullmatch(lines[i]))
+        bottom = next(ends, None)
         if bottom is None:
             continue
+        below = _FOLDED_BELOW.fullmatch(lines[bottom])
+        if (above or below) and not _only_text(lines[top + (above is None):bottom], lines[bottom + 1:]):
+            continue
         typed = [
-            "".join(ch if not dim else "" for ch, dim in rows[i][1 if i == top else 0:])
+            "".join(ch if not dim else "" for ch, dim in rows[i][1 if i == top and above is None else 0:])
             for i in range(top, bottom)
         ]
-        return "\n".join(typed).replace("\u00a0", " ").strip()
-    return None
+        hidden = [int(fold.group(1)) if fold else 0 for fold in (above, below)]
+        box = Box(_width(lines[bottom]), bottom - top + sum(hidden), *hidden)
+        return "\n".join(typed).replace("\u00a0", " ").strip(), box
+    return None, None
+
+
+def _only_text(shown: List[str], under: List[str]) -> bool:
+    """접힌 입력칸이 맞는가. 글은 두 칸 들여 그리고, 밑에는 고를 것이 없다. 허가 창을 입력칸으로 읽으면 안 된다."""
+    return all(not line or line.startswith("  ") for line in shown) and not any("❯" in line for line in under)
+
+
+def plain(text: str) -> str:
+    """견주기 위한 글. 여러 줄이면 클로드가 줄마다 │ 를 그린다."""
+    return compact(text.replace("│", ""))
 
 
 def _question(lines: List[str]) -> Optional[ScreenQuestion]:
-    lines = list(lines)
-    if lines and _TITLE_ROW.match(lines[-1]) and not _RULE.fullmatch(lines[-1]):
-        lines.pop()  # 이름 붙은 대화는 질문 창 맨 아래에 이름을 그린다
-        while lines and not lines[-1]:
-            lines.pop()
+    lines = _without_name(lines)
     hints = _pop_hints(lines)
     clipped = False
     while lines and (not lines[-1] or _CLIPPED.match(lines[-1].strip())):
@@ -141,9 +190,9 @@ def _question(lines: List[str]) -> Optional[ScreenQuestion]:
     if not hints and _REVIEW not in (line.strip() for line in lines[-6:]):
         return None
 
-    head = next((i for i in range(len(lines) - 1, -1, -1)
-                 if _HEADER_OLD.match(lines[i]) or _HEADER_NEW.match(lines[i])), None)
-    body = lines[head + 1:] if head is not None else lines
+    top = _top(lines)
+    head = top if top is not None and (_HEADER_OLD.match(lines[top]) or _HEADER_NEW.match(lines[top])) else None
+    body = lines[head + 1:] if head is not None else lines[top or 0:]
     if "n to add notes" in hints:
         body = _without_preview_box(body)
     parsed = _options(body, typing=bool(hints & _TYPING_HINTS))
@@ -152,9 +201,9 @@ def _question(lines: List[str]) -> Optional[ScreenQuestion]:
         # 같은 안내를 쓰는 다른 고르기 화면(/model 따위)은 질문이 아니다.
         asked = chat or bool(parsed and parsed.freeform)
         return ScreenQuestion(readable=False) if asked else None
-    if clipped or parsed is None or not parsed.title:
-        return ScreenQuestion(readable=False)
-    labels = tuple(option.label for option in parsed.options)
+    review = _is_review(lines[head], parsed) and not chat
+    if clipped or parsed is None or not parsed.title or not (parsed.freeform or chat or review):
+        return ScreenQuestion(readable=False)  # 질문에는 늘 직접 쓰는 칸이나 「Chat about this」 가 있다
     return ScreenQuestion(
         readable=True,
         title=parsed.title,
@@ -162,13 +211,37 @@ def _question(lines: List[str]) -> Optional[ScreenQuestion]:
         multi=parsed.multi,
         tabs=bool(_TABS.match(lines[head])),
         preview="n to add notes" in hints,
-        review=labels == _REVIEW_LABELS,
+        review=review,
         freeform=parsed.freeform,
         typed=parsed.typed,
         cursor=parsed.cursor,
         on_step=parsed.on_step,
         checked=parsed.checked,
     )
+
+
+def _top(lines: List[str]) -> Optional[int]:
+    """창의 가로줄 바로 밑의 줄. 위가 잘려 가로줄이 안 보이면 None. 질문은 「Chat about this」 위에도 줄을 긋는다."""
+    tops = [i + 1 for i in range(len(lines) - 1) if _RULE.fullmatch(lines[i]) and not _CHAT.match(lines[i + 1])]
+    return tops[-1] if tops else None
+
+
+def _is_review(header: str, parsed: Optional[ScreenQuestion]) -> bool:
+    """답을 모두 고른 뒤의 제출 확인인가. 보기 이름만 보면 안 된다. AI 가 질문의 보기를 그렇게 지을 수 있다."""
+    if parsed is None or parsed.freeform or tuple(option.label for option in parsed.options) != _REVIEW_LABELS:
+        return False
+    names = re.split(r" {2,}", header.strip())[1:-1]  # 「Ask  색 ✔   크기 ✔   Submit」
+    return "☐" not in header and all(name.endswith("✔") for name in names if header.lstrip().startswith("Ask"))
+
+
+def _without_name(lines: List[str]) -> List[str]:
+    """이름 붙은 대화는 질문 창과 허가 창 맨 아래에 이름을 그린다."""
+    lines = list(lines)
+    if lines and _TITLE_ROW.match(lines[-1]) and not _RULE.fullmatch(lines[-1]):
+        lines.pop()
+        while lines and not lines[-1]:
+            lines.pop()
+    return lines
 
 
 def _pop_hints(lines: List[str]) -> FrozenSet[str]:

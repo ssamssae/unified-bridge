@@ -6,25 +6,25 @@
 
 from __future__ import annotations
 
-import http.client
 import json
 import logging
 import math
 import os
 import re
 import secrets
-import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
 from ..state import ensure_private_dir
+from ..invisible import mark_invisible
 from ..types import OK, Card, Inbound, Outbound, Result
+from .files import MAX_DOWNLOAD, TooBig, private_file, safe_suffix, save
+from ..language import tr
 from .splitting import split_text
 
 log = logging.getLogger("unified_bridge.telegram")
@@ -32,11 +32,14 @@ log = logging.getLogger("unified_bridge.telegram")
 API_BASE = "https://api.telegram.org"
 MAX_TEXT = 4096  # UTF-16 칸
 MAX_CALLBACK = 64  # 바이트
-MAX_DOWNLOAD = 20 * 1024 * 1024
 MAX_UPLOAD = 50 * 1024 * 1024
 UPLOAD_TIMEOUT = 120.0
 RETRIES = 3  # 처음 한 번 말고 더 해 보는 횟수
 RETRY_WAIT = 2.0
+COMMANDS = [{"command": "stop", "description": "하던 일 멈추기"}]
+COMMANDS_TIMEOUT = 10.0
+# 끄지 않으면 텔레그램 서버가 글의 첫 주소를 연다. AI 가 비밀을 주소에 적었으면 아무도 누르지 않아도 새 나간다.
+NO_PREVIEW = {"is_disabled": True}
 MAX_FLOOD_WAIT = 60.0  # 이보다 오래 쉬라고 하면 기다리지 않고 실패로 돌려준다
 
 TOKEN_FILE_OPEN = "토큰 파일을 다른 사용자도 볼 수 있어요. 권한을 0600 으로 바꿔 주세요."
@@ -55,7 +58,6 @@ UPLOAD_TOO_BIG = "파일이 50MB 를 넘어서 텔레그램으로 보낼 수 없
 UNSUPPORTED = "글, 사진, 문서 파일, 음성만 받을 수 있어요. 이 메시지는 전달하지 않았어요."
 
 _TOKEN = re.compile(r"([0-9]+):[A-Za-z0-9_-]+")
-_SUFFIX = re.compile(r"\.[a-z0-9]{1,8}")
 _MEDIA = (("photo", "photo"), ("document", "file"), ("voice", "voice"), ("audio", "voice"))
 _OTHER_CONTENT = ("video", "video_note", "sticker", "location", "contact", "poll")
 
@@ -67,10 +69,6 @@ _UNKNOWN = "unknown"  # 요청은 나갔는데 결과를 모른다
 
 class TelegramError(Exception):
     """poll 이 글을 받지 못했다. 글에 토큰이 없다."""
-
-
-class _TooBig(Exception):
-    pass
 
 
 class _Reply(NamedTuple):
@@ -89,6 +87,7 @@ class TelegramPort:
     """
 
     supports_typing = True
+    max_upload = MAX_UPLOAD
 
     def __init__(
         self,
@@ -131,13 +130,18 @@ class TelegramPort:
             for path in self._dirs:
                 ensure_private_dir(path)
         except OSError:
-            return Result(STATE_DIR_BAD)
+            return Result(tr(STATE_DIR_BAD))
         reply = self._ask("getMe", _json_body({}))
         if reply.state == _DONE:
             self._offset = self._saved_offset = self._load_offset()
             # 웹훅과 다른 폴러는 getUpdates 를 해 봐야 안다. 여기서 본 글은 확인 처리하지
             # 않으므로 poll 이 다시 받는다.
             reply = self._ask("getUpdates", self._updates_body(0, limit=1))
+        if reply.state == _DONE and self._chat_id:  # 짝짓기 때는 대화를 아직 모른다
+            # 이 대화의 「메뉴」에 /stop 을 보인다. 못 해도 「멈춰」라고 적으면 되므로 그냥 간다.
+            commands = [dict(each, description=tr(each["description"])) for each in COMMANDS]
+            menu = {"commands": commands, "scope": {"type": "chat", "chat_id": self._chat_id}}
+            self._ask("setMyCommands", _json_body(menu), timeout=COMMANDS_TIMEOUT, retries=0)
         return Result(_explain(reply))
 
     def poll(self, timeout: float) -> List[Inbound]:
@@ -181,12 +185,12 @@ class TelegramPort:
             return self._close_card(outbound.card, outbound.text)
         if outbound.kind == "file":
             return self._send_file(Path(outbound.file_path))
-        return Result("보낼 수 없는 종류예요.")
+        return Result(tr("보낼 수 없는 종류예요."))
 
     def ack_press(self, press_id: str) -> Result:
         queries = self._presses.get(press_id)
         if not queries:
-            return Result("이번에 받은 단추 누름이 아니에요.")
+            return Result(tr("이번에 받은 단추 누름이 아니에요."))
         body = _json_body({"callback_query_id": queries.pop(0)})
         return self._deliver("answerCallbackQuery", body, patient=False)
 
@@ -225,8 +229,8 @@ class TelegramPort:
             if name in message:
                 try:
                     local_path = self._receive_file(message[name], update["update_id"]) if mine else ""
-                except _TooBig:
-                    self._send_text(DOWNLOAD_TOO_BIG)
+                except TooBig:
+                    self._send_text(tr(DOWNLOAD_TOO_BIG))
                     return None
                 # 사진은 목록으로 오고, 사진과 음성에는 이름이 없다.
                 file_name = message[name].get("file_name", "") if isinstance(message[name], dict) else ""
@@ -234,7 +238,7 @@ class TelegramPort:
                     kind, text=message.get("caption", ""), local_path=local_path, file_name=file_name
                 )
         if mine and any(name in message for name in _OTHER_CONTENT):
-            self._send_text(UNSUPPORTED)
+            self._send_text(tr(UNSUPPORTED))
         return None
 
     def _receive_file(self, media: Any, update_id: int) -> str:
@@ -242,18 +246,17 @@ class TelegramPort:
         if isinstance(media, list):  # 사진은 크기별로 여러 장이 온다
             media = max(media, key=lambda size: size["width"] * size["height"])
         if media.get("file_size", 0) > MAX_DOWNLOAD:
-            raise _TooBig
+            raise TooBig
         reply = self._ask("getFile", _json_body({"file_id": media["file_id"]}))
         if "file is too big" in reply.description:
-            raise _TooBig
+            raise TooBig
         remote = reply.result.get("file_path") if reply.state == _DONE else None
         if not remote:
             return ""
         # 이름은 업데이트 번호로 새로 짓는다. 확장자만, 글자를 가려서 남긴다.
-        suffix = os.path.splitext(remote)[1].lower()
-        target = self._files_dir / ("%d%s" % (update_id, suffix if _SUFFIX.fullmatch(suffix) else ""))
+        target = self._files_dir / ("%d%s" % (update_id, safe_suffix(remote)))
         path = "/file/bot%s/%s" % (self._token, urllib.parse.quote(remote))
-        reply = self._ask("download", None, path=path, read=lambda response: _save(response, target))
+        reply = self._ask("download", None, path=path, read=lambda response: save(response, target, MAX_DOWNLOAD))
         return str(target) if reply.state == _DONE else ""
 
     def _load_offset(self) -> Optional[int]:
@@ -267,7 +270,7 @@ class TelegramPort:
 
     def _save_offset(self) -> None:
         if self._offset != self._saved_offset:
-            with _private_file(self._offset_file) as handle:
+            with private_file(self._offset_file) as handle:
                 handle.write(json.dumps({"bot": self._bot_id(), "offset": self._offset}).encode("ascii"))
             self._saved_offset = self._offset
 
@@ -277,12 +280,12 @@ class TelegramPort:
     # 보내기
 
     def _send_text(self, text: str, keyboard: Optional[List[List[Dict[str, str]]]] = None) -> Result:
-        parts = split_text(text, MAX_TEXT)
+        parts = split_text(text, MAX_TEXT, fences=keyboard is None)
         if not parts:
             log.warning("telegram_failed what=sendMessage reason=blank_text")
-            return Result("보낼 글이 비어 있어요.")
+            return Result(tr("보낼 글이 비어 있어요."))
         for number, part in enumerate(parts, 1):
-            params: Dict[str, Any] = {"chat_id": self._chat_id, "text": part}
+            params: Dict[str, Any] = {"chat_id": self._chat_id, "text": part, "link_preview_options": NO_PREVIEW}
             if keyboard and number == len(parts):
                 params["reply_markup"] = {"inline_keyboard": keyboard}
             result = self._deliver("sendMessage", _json_body(params))
@@ -294,9 +297,9 @@ class TelegramPort:
     def _send_card(self, card: Card) -> Result:
         if not all(0 < len(button.id.encode("utf-8")) <= MAX_CALLBACK for button in card.buttons):
             log.warning("telegram_failed what=card reason=button_id")
-            return Result("단추 id 가 비었거나 64바이트를 넘어요.")
-        keyboard = [[{"text": button.label, "callback_data": button.id}] for button in card.buttons]
-        result = self._send_text(card.title, keyboard)
+            return Result(tr("단추 id 가 비었거나 64바이트를 넘어요."))
+        keyboard = [[{"text": mark_invisible(button.label), "callback_data": button.id}] for button in card.buttons]
+        result = self._send_text(mark_invisible(card.title), keyboard)
         # 단추는 마지막 조각에 달려 있다.
         self._card_ids = {button.id: self._sent_id for button in card.buttons} if result.ok else {}
         return result
@@ -305,12 +308,12 @@ class TelegramPort:
         """단추를 없애고 note 를 덧붙인다. 못 고쳐도 일에는 지장이 없어서 한 번만 해 본다."""
         message_id = next((self._card_ids[button.id] for button in card.buttons if button.id in self._card_ids), None)
         if message_id is None:
-            return Result("고칠 카드를 찾지 못했어요.")
-        shown = split_text(card.title, MAX_TEXT)[-1] + "\n\n" + note
-        first, *rest = split_text(shown, MAX_TEXT)
+            return Result(tr("고칠 카드를 찾지 못했어요."))
+        shown = split_text(mark_invisible(card.title), MAX_TEXT, fences=False)[-1] + "\n\n" + mark_invisible(note)
+        first, *rest = split_text(shown, MAX_TEXT, fences=False)
         # 단추를 같이 보내지 않으면 텔레그램은 있던 단추를 없앤다.
-        body = _json_body({"chat_id": self._chat_id, "message_id": message_id, "text": first})
-        result = self._deliver("editMessageText", body, patient=False)
+        params = {"chat_id": self._chat_id, "message_id": message_id, "text": first, "link_preview_options": NO_PREVIEW}
+        result = self._deliver("editMessageText", _json_body(params), patient=False)
         for part in rest:  # 덧붙인 글이 한도를 넘었다
             if result.ok:
                 result = self._send_text(part)
@@ -319,18 +322,17 @@ class TelegramPort:
     def _send_file(self, path: Path) -> Result:
         try:
             if not path.is_file():
-                return Result("보낼 파일이 없어요.")
+                return Result(tr("보낼 파일이 없어요."))
             with open(path, "rb") as handle:
                 data = handle.read(MAX_UPLOAD + 1)
         except (OSError, ValueError):
-            return Result("보낼 파일을 읽지 못했어요.")
+            return Result(tr("보낼 파일을 읽지 못했어요."))
         if len(data) <= MAX_UPLOAD:
             body = _file_body(self._chat_id, path.name, data)
             result = self._deliver("sendDocument", body, timeout=UPLOAD_TIMEOUT)
-            if result.error != UPLOAD_TOO_BIG:
+            if result.error != tr(UPLOAD_TOO_BIG):
                 return result
-        self._send_text(UPLOAD_TOO_BIG)
-        return Result(UPLOAD_TOO_BIG)
+        return Result(tr(UPLOAD_TOO_BIG), notice=tr(UPLOAD_TOO_BIG))
 
     def _deliver(
         self, method: str, body: Tuple[bytes, str], timeout: Optional[float] = None, patient: bool = True
@@ -339,13 +341,13 @@ class TelegramPort:
         wait = self._send_after - self._clock()
         if wait > 0:
             if not patient or wait > MAX_FLOOD_WAIT:
-                return Result(FLOODED)
+                return Result(tr(FLOODED))
             self._sleep(wait)
         reply = self._ask(method, body, timeout=timeout, repeatable=False, retries=RETRIES if patient else 0)
         if reply.code == 429:
             self._send_after = self._clock() + reply.retry_after
         if reply.state == _UNKNOWN:
-            return Result(MAYBE_SENT, unknown=True)
+            return Result(tr(MAYBE_SENT), unknown=True)
         if isinstance(reply.result, dict):
             self._sent_id = reply.result.get("message_id")
         return Result(_explain(reply))
@@ -386,7 +388,7 @@ class TelegramPort:
             request = urllib.request.Request(self._api_base + path, data=data, headers=headers)
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 return _Reply(_DONE, result=read(response))
-        except _TooBig:
+        except TooBig:
             raise
         except urllib.error.HTTPError as exc:
             return _refusal(exc)
@@ -402,41 +404,14 @@ def _read_token(path: Path) -> Tuple[str, str]:
     try:
         with open(path, encoding="utf-8-sig") as handle:
             if os.name != "nt" and os.fstat(handle.fileno()).st_mode & 0o077:
-                return "", TOKEN_FILE_OPEN
+                return "", tr(TOKEN_FILE_OPEN)
             text = handle.read().strip()
         token = json.loads(text)["token"] if text.startswith("{") else text
     except (OSError, ValueError, KeyError):
-        return "", TOKEN_FILE_BAD
+        return "", tr(TOKEN_FILE_BAD)
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
-        return "", TOKEN_FILE_BAD
+        return "", tr(TOKEN_FILE_BAD)
     return token, ""
-
-
-@contextmanager
-def _private_file(path: Path):
-    """0600 임시 파일에 다 쓴 뒤 제자리에 놓는다. 쓰다 실패하면 남기지 않는다."""
-    fd, temp = tempfile.mkstemp(dir=str(path.parent), prefix=".part-")
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            yield handle
-        os.replace(temp, path)
-    except BaseException:
-        os.unlink(temp)
-        raise
-
-
-def _save(response: Any, target: Path) -> None:
-    expected = response.headers["Content-Length"]
-    size = 0
-    with _private_file(target) as handle:
-        for chunk in iter(lambda: response.read(65536), b""):
-            size += len(chunk)
-            if size > MAX_DOWNLOAD:
-                raise _TooBig
-            handle.write(chunk)
-        # 나눠 읽으면 http.client 는 중간에 끊긴 것을 알려 주지 않는다.
-        if expected is not None and size != int(expected):
-            raise http.client.IncompleteRead(b"")
 
 
 def _json_body(params: Dict[str, Any]) -> Tuple[bytes, str]:
@@ -487,10 +462,11 @@ def _explain(reply: _Reply) -> str:
     if reply.state == _DONE:
         return ""
     if reply.state == _UNSENT:
-        return UNREACHABLE
+        return tr(UNREACHABLE)
     if reply.state == _UNKNOWN:
-        return NO_ANSWER
+        return tr(NO_ANSWER)
     if reply.code == 409:
-        return WEBHOOK_ON if "webhook" in reply.description.lower() else OTHER_POLLER
-    words = {401: TOKEN_REFUSED, 403: FORBIDDEN, 404: TOKEN_REFUSED, 413: UPLOAD_TOO_BIG, 429: FLOODED}
-    return words.get(reply.code, "텔레그램이 요청을 거절했어요. (%d)" % reply.code)
+        return tr(WEBHOOK_ON) if "webhook" in reply.description.lower() else tr(OTHER_POLLER)
+    words = {401: tr(TOKEN_REFUSED), 403: tr(FORBIDDEN), 404: tr(TOKEN_REFUSED), 413: tr(UPLOAD_TOO_BIG),
+             429: tr(FLOODED)}
+    return words.get(reply.code) or tr("텔레그램이 요청을 거절했어요. (%d)") % reply.code

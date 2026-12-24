@@ -16,6 +16,7 @@ import urllib.request
 from collections import Counter
 from typing import Any, Callable, Dict, NamedTuple, Optional
 
+from ..language import tr
 from ..messengers import slack
 from ..messengers.discord import DiscordError
 from ..messengers.telegram import FLOODED, OTHER_POLLER, TOKEN_REFUSED, UNREACHABLE, WEBHOOK_ON
@@ -27,7 +28,7 @@ MAX_GUESSES = 5  # 한 사람이 틀릴 수 있는 횟수
 EXPIRED = "짝짓기 코드를 쓸 수 있는 10분이 지났어요. 저장한 것은 없어요. setup 을 다시 해 주세요."
 TOO_MANY_GUESSES = (
     "틀린 코드를 %d번 보낸 사람이 있어서 그 사람의 글은 더 보지 않아요. "
-    "본인이라면 Ctrl+C 로 그만두고 setup 을 다시 해 주세요." % MAX_GUESSES
+    "본인이라면 Ctrl+C 로 그만두고 setup 을 다시 해 주세요."
 )
 
 _LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # 서로 헷갈리는 I·L·O·0·1 은 뺐다
@@ -43,6 +44,7 @@ class Reply(NamedTuple):
     result: Any = None
     again: bool = False  # 잠깐 안 된 것이라 다시 해 볼 만하다
     wait: float = _RETRY_WAIT
+    missing: str = ""  # 성공했지만 안 되는 것이 있을 때, 무엇이 안 되고 어떻게 고치는지
 
 
 class Person(NamedTuple):
@@ -74,7 +76,7 @@ class BotApi:
         except urllib.error.HTTPError as exc:
             return _refusal(exc)
         except Exception:
-            return Reply(UNREACHABLE, again=True)
+            return Reply(tr(UNREACHABLE), again=True)
 
 
 def new_code() -> str:
@@ -112,7 +114,7 @@ class Guesses:
         if re.fullmatch("[A-Z0-9]{%d}" % _CODE_LENGTH, _typed(text)):
             self._wrong[sender_id] += 1
             if self._wrong[sender_id] == MAX_GUESSES:
-                say(TOO_MANY_GUESSES)
+                say(tr(TOO_MANY_GUESSES) % MAX_GUESSES)
         return False
 
 
@@ -130,10 +132,10 @@ def wait_for_code(
     while True:
         left = deadline - clock()
         if left <= 0:
-            raise SetupError(EXPIRED)
+            raise SetupError(tr(EXPIRED))
         reply = api.updates(offset, math.ceil(min(left, _LONG_POLL)))
         if clock() >= deadline:
-            raise SetupError(EXPIRED)
+            raise SetupError(tr(EXPIRED))
         if reply.error:
             if not reply.again:
                 raise SetupError(reply.error)
@@ -164,15 +166,15 @@ def wait_on_port(
     while True:
         left = deadline - clock()
         if left <= 0:
-            raise SetupError(EXPIRED)
+            raise SetupError(tr(EXPIRED))
         try:
             inbounds = port.poll(min(left, _LONG_POLL))
         except (slack.SlackError, DiscordError) as exc:
             if _is_final(exc):
-                raise SetupError(str(exc)) from None
+                raise SetupError(tr(str(exc))) from None
             continue  # 부품이 쉬었다가 다시 잇는다
         if clock() >= deadline:
-            raise SetupError(EXPIRED)
+            raise SetupError(tr(EXPIRED))
         for inbound in inbounds:
             if inbound.kind == "text" and guesses.right(inbound.sender_id, inbound.text):
                 return Person(inbound.chat_id, inbound.sender_id, name)
@@ -182,7 +184,7 @@ def _is_final(exc: Exception) -> bool:
     """기다려도 소용없는 실패인지."""
     if isinstance(exc, DiscordError):
         return exc.retry_in is None
-    return str(exc) not in (slack.UNREACHABLE, slack.NO_ANSWER, slack.FLOODED)
+    return str(exc) not in (tr(slack.UNREACHABLE), tr(slack.NO_ANSWER), tr(slack.FLOODED))
 
 
 def _forget(api: BotApi, offset: Optional[int], sleep: Callable[[float], None]) -> None:
@@ -224,9 +226,9 @@ def _refusal(error: urllib.error.HTTPError) -> Reply:
     except Exception:
         webhook, wait = False, _RETRY_WAIT
     if code in (401, 404):
-        return Reply(TOKEN_REFUSED)
+        return Reply(tr(TOKEN_REFUSED))
     if code == 409:
-        return Reply(WEBHOOK_ON if webhook else OTHER_POLLER)
+        return Reply(tr(WEBHOOK_ON) if webhook else tr(OTHER_POLLER))
     if code == 429:
-        return Reply(FLOODED, again=True, wait=wait)
-    return Reply("텔레그램이 요청을 거절했어요. (%d)" % code, again=code >= 500)
+        return Reply(tr(FLOODED), again=True, wait=wait)
+    return Reply(tr("텔레그램이 요청을 거절했어요. (%d)") % code, again=code >= 500)

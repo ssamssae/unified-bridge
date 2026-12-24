@@ -46,6 +46,7 @@ class Row(NamedTuple):
     text: str = ""
     asked: Tuple[Tuple[str, Tuple[RecordedQuestion, ...]], ...] = ()  # (도구 호출 번호, 질문들)
     result_of: str = ""
+    fresh: bool = False  # 기록을 새로 썼을 때, 전에 없던 줄이라는 것을 안다
 
 
 def read_session(grok_dir: Path, pid: int) -> str:
@@ -76,7 +77,7 @@ class Conversation:
         self.log = TurnLog(prompt, photos)
         self.turns = TurnEvents(grok_dir, session_id)
         self._grok_dir = grok_dir
-        self._session_id = session_id
+        self.session_id = session_id
         self._file = _open(_history_path(grok_dir, session_id))
         prompts = [row.text for row in _rows(self._file.read()[0]) if row.kind == "prompt"]
         self._repeated = bool(prompts) and self.log.is_ours(prompts[-1])
@@ -87,12 +88,12 @@ class Conversation:
         rows = _rows(records)
         self._feed(self._after_rewrite(rows) if rewritten else rows)
         self.turns.follow()
-        session_id = session_id or self._session_id
+        session_id = session_id or self.session_id
         path = _history_path(self._grok_dir, session_id)
         if path is None or path == self._file.path:
             return
-        moved, known = session_id != self._session_id, self._file.path is not None
-        self._session_id = session_id
+        moved, known = session_id != self.session_id, self._file.path is not None
+        self.session_id = session_id
         self._file = _open(path)
         rows = _rows(self._file.read()[0])
         if moved:
@@ -111,10 +112,10 @@ class Conversation:
         if self.log.started:
             ours = [index for index in places if self.log.is_ours(rows[index].text)]
             return rows[ours[-1] + 1:] if ours else []
-        # 바로 앞에 넣은 글도 같은 글이었으면 이번 글이 들어간 것인지 가릴 수 없다.
-        if places and self.log.is_ours(rows[places[-1]].text) and not self._repeated:
-            return rows[places[-1]:]
-        return []
+        # 바로 앞에 넣은 글도 같은 글이었으면 이번 글이 들어간 것인지 글만 보고는 모른다. 보내자마자 멈춘 글을
+        # 다시 보내면 새 판은 앞의 것을 빼고 새로 적는다.
+        last = rows[places[-1]] if places else Row("")
+        return rows[places[-1]:] if self.log.is_ours(last.text) and (last.fresh or not self._repeated) else []
 
     def _after_move(self, rows: List[Row]) -> List[Row]:
         """새 대화의 첫 글이 우리 글일 때만 우리 대화다. 옛 대화를 다시 연 것이면 지난 줄은 버린다."""
@@ -184,13 +185,13 @@ class TurnEvents:
         self._waiting: Optional[float] = None
         self._pending = 0
         self._grok_dir = grok_dir
-        self._session_id = session_id
+        self.session_id = session_id
         self._file = self._find()
         self._off = self._file.path is not None and _turn_open(self._file.path)
         self._file.skip_to_end()
 
     def _find(self) -> _JsonLines:
-        return _JsonLines(_newest(self._grok_dir.glob("sessions/*/%s/events.jsonl" % self._session_id)))
+        return _JsonLines(_newest(self._grok_dir.glob("sessions/*/%s/events.jsonl" % self.session_id)))
 
     def waited(self) -> float:
         """도구를 써도 되는지 사람에게 묻고 기다린 초. 묻고 있지 않으면 0."""
@@ -339,7 +340,7 @@ def _row(record: Record) -> Optional[Row]:
         start, end = text.find(_QUERY_OPEN), text.rfind(_QUERY_CLOSE)
         if record.get("synthetic_reason") or not 0 <= start < end:
             return None
-        return Row("prompt", text[start + len(_QUERY_OPEN):end])
+        return Row("prompt", text[start + len(_QUERY_OPEN):end], fresh=record.get("fresh") is True)
     calls = record.get("tool_calls") if old else [block for block in blocks if block.get("type") == "tool_use"]
     calls = [call for call in calls if isinstance(call, dict)] if isinstance(calls, list) else []
     if calls:

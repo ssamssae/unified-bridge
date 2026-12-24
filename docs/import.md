@@ -13,8 +13,10 @@
 | claude-telegram-bridge | `~/.config/claude-telegram-bridge/` | `claude-telegram` |
 | claude-slack-bridge | `~/.config/claude-slack-bridge/` | `claude-slack` |
 | grok-telegram-bridge | `~/.config/grok-telegram-bridge/` | `grok-telegram` |
-| cursor-telegram-bridge | `~/.config/cursor-telegram-bridge/` | `cursor-telegram` |
+| cursor-telegram-bridge | `~/.config/cursor-telegram-bridge/` | `grok-telegram` |
 | local-telegram-bridge | `~/.config/local-telegram-bridge/config.json` | `local-telegram` |
+
+커서는 그록 빌드로 이름이 바뀌었다. 그록과 커서의 옛 브릿지는 새 조합이 같아서 둘 가운데 하나만 옮길 수 있다.
 
 ## 되돌리기
 

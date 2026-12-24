@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
+from ..language import tr
 from . import Env, SetupError
 from .accounts import ACCOUNTS
 from .local_server import SERVERS, this_computer
@@ -91,7 +92,7 @@ def find(env: Env) -> List[Found]:
         if not _exists(env, source):
             continue
         if source.read is None:
-            found.append(Found(source, reason=source.why_not))
+            found.append(Found(source, reason=tr(source.why_not)))
             continue
         try:
             found.append(Found(source, old=source.read(Folder(env, source.path(env)))))
@@ -125,16 +126,16 @@ class Folder:
         """name 은 오류 글에 적을 이름이다."""
         try:
             if not path.is_file():
-                raise SetupError(NO_FILE % name)
+                raise SetupError(tr(NO_FILE) % name)
             with open(path, encoding="utf-8") as handle:
                 info = os.fstat(handle.fileno())
                 if self._private and info.st_uid != os.getuid():
-                    raise SetupError(NOT_MINE % name)
+                    raise SetupError(tr(NOT_MINE) % name)
                 if self._private and stat.S_IMODE(info.st_mode) & 0o077:
-                    raise SetupError(TOO_OPEN % (name, shlex.quote(str(path))))
+                    raise SetupError(tr(TOO_OPEN) % (name, shlex.quote(str(path))))
                 return handle.read()
         except (OSError, ValueError):
-            raise SetupError(UNREADABLE % name) from None
+            raise SetupError(tr(UNREADABLE) % name) from None
 
     def json(self, file: str) -> Dict[str, Any]:
         return _object(self.text(self.path / file, self.name(file)), self.name(file))
@@ -143,7 +144,7 @@ class Folder:
         self, place: Any, key: str, file: str, keys: Tuple[str, ...], bare: bool = False
     ) -> Dict[str, str]:
         """file 의 key 칸이 가리키는 토큰 파일을 읽는다. bare 면 토큰만 적힌 파일도 받는다."""
-        name = "%s 의 %s 칸이 가리키는 토큰" % (self.name(file), key)
+        name = tr("%s 의 %s 칸이 가리키는 토큰") % (self.name(file), key)
         raw = self.text(self._place(place, key, file), name).strip()
         if bare and not raw.startswith("{"):
             token: Any = raw
@@ -152,7 +153,7 @@ class Folder:
             token = next((data[key] for key in keys if data.get(key)), None)
         [slot] = ACCOUNTS["telegram"].slots
         if not isinstance(token, str) or not slot.shape.fullmatch(token.strip()):
-            raise SetupError(BAD_SHAPE % name)
+            raise SetupError(tr(BAD_SHAPE) % name)
         return {slot.key: token.strip()}
 
     def _place(self, value: Any, key: str, file: str) -> Path:
@@ -162,16 +163,16 @@ class Folder:
             place = str(self.env.home) + found.group(1) if found else value
             if place.startswith("/") and not re.search(r"[$`\0]", place):
                 return Path(place)
-        raise SetupError(BAD_VALUE % (self.name(file), key))
+        raise SetupError(tr(BAD_VALUE) % (self.name(file), key))
 
     def person(self, value: str, key: str, file: str) -> str:
         """텔레그램 1:1 대화의 번호. 상대의 번호와 같다."""
         if value == _EXAMPLE_CHAT:
-            raise SetupError(EXAMPLE % (self.name(file), key))
+            raise SetupError(tr(EXAMPLE) % (self.name(file), key))
         if re.fullmatch(r"-[0-9]+", value):
-            raise SetupError(GROUP)
+            raise SetupError(tr(GROUP))
         if not re.fullmatch(r"[1-9][0-9]*", value):
-            raise SetupError(BAD_VALUE % (self.name(file), key))
+            raise SetupError(tr(BAD_VALUE) % (self.name(file), key))
         return value
 
 
@@ -181,7 +182,7 @@ def _object(text: str, name: str) -> Dict[str, Any]:
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        raise SetupError(BAD_SHAPE % name)
+        raise SetupError(tr(BAD_SHAPE) % name)
     return data
 
 
@@ -213,9 +214,9 @@ class _BridgeEnv:
             return settings.get(self._prefix + key) or default
 
         if value("EXPECTED_HOST") or value("EXPECTED_CONSUMER"):
-            raise SetupError(MANY_NODES)
+            raise SetupError(tr(MANY_NODES))
         if value("REPL_TRANSPORT", "tmux") != "tmux":
-            raise SetupError(NOT_TMUX)
+            raise SetupError(tr(NOT_TMUX))
         chat = folder.person(value("CHAT_ID"), self._prefix + "CHAT_ID", self.FILE)
         return Old(
             tokens=self.tokens(folder),
@@ -235,7 +236,7 @@ class _BridgeEnv:
             found = re.fullmatch(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)", line)
             words = self._words(found.group(2)) if found else ["", ""]
             if found is None or len(words) > 1:
-                raise SetupError(BAD_SHAPE % folder.name(self.FILE))
+                raise SetupError(tr(BAD_SHAPE) % folder.name(self.FILE))
             values[found.group(1)] = words[0] if words else ""
         return values
 
@@ -258,7 +259,7 @@ def _slack_tokens(folder: Folder) -> Dict[str, str]:
     for slot in ACCOUNTS["slack"].slots:
         token = data.get(slot.key)
         if not isinstance(token, str) or not slot.shape.fullmatch(token):
-            raise SetupError(BAD_VALUE % (folder.name("tokens.json"), slot.key))
+            raise SetupError(tr(BAD_VALUE) % (folder.name("tokens.json"), slot.key))
         tokens[slot.key] = token
     return tokens
 
@@ -267,28 +268,28 @@ def _read_slack(folder: Folder) -> Old:
     config = folder.json("config.json")
     people, bots = config.get("allowed_user_ids"), config.get("bots")
     if not isinstance(people, list) or not people or not isinstance(bots, dict) or not bots:
-        raise SetupError(BAD_SHAPE % folder.name("config.json"))
+        raise SetupError(tr(BAD_SHAPE) % folder.name("config.json"))
     if len(bots) > 1:
-        raise SetupError(MANY_NODES)
+        raise SetupError(tr(MANY_NODES))
     if len(people) > 1:
-        raise SetupError(MANY_PEOPLE)
+        raise SetupError(tr(MANY_PEOPLE))
     if not isinstance(people[0], str) or not re.fullmatch(r"[UW][A-Z0-9]+", people[0]):
-        raise SetupError(BAD_VALUE % (folder.name("config.json"), "allowed_user_ids"))
+        raise SetupError(tr(BAD_VALUE) % (folder.name("config.json"), "allowed_user_ids"))
     tokens = _slack_tokens(folder)
     # 설정에는 사람만 있다. 1:1 대화의 번호는 옛 브릿지가 첫 글을 받을 때 따로 적어 둔다.
     file = "state/owner_dm.json"
     if not os.path.lexists(folder.path / file):
-        raise SetupError(NO_SLACK_CHAT)
+        raise SetupError(tr(NO_SLACK_CHAT))
     chat = folder.json(file).get("channel")
     if not isinstance(chat, str) or not re.fullmatch(r"D[A-Z0-9]+", chat):
-        raise SetupError(BAD_VALUE % (folder.name(file), "channel"))
+        raise SetupError(tr(BAD_VALUE) % (folder.name(file), "channel"))
     return Old(tokens=tokens, chat_id=chat, sender_id=people[0], session="claude")
 
 
 def _local_tokens(folder: Folder) -> Dict[str, str]:
     place = folder.json("config.json").get("token_file")
     if not place:
-        raise SetupError(NO_TOKEN_FILE % folder.name("config.json"))
+        raise SetupError(tr(NO_TOKEN_FILE) % folder.name("config.json"))
     return folder.telegram_token(place, "token_file", "config.json", ("token", "api_key"), bare=True)
 
 
@@ -297,11 +298,11 @@ def _read_local(folder: Folder) -> Old:
     config = folder.json(file)
     owner, profiles = config.get("owner_id"), config.get("profiles")
     if type(owner) is not int:
-        raise SetupError(BAD_VALUE % (folder.name(file), "owner_id"))
+        raise SetupError(tr(BAD_VALUE) % (folder.name(file), "owner_id"))
     chat = folder.person(str(owner), "owner_id", file)
     first = config.get("fixed_profile", config.get("default_profile"))
     if not isinstance(profiles, dict) or not isinstance(first, str) or first not in profiles:
-        raise SetupError(BAD_VALUE % (folder.name(file), "profiles"))
+        raise SetupError(tr(BAD_VALUE) % (folder.name(file), "profiles"))
     names = [first] if "fixed_profile" in config else [first] + [name for name in profiles if name != first]
     models = []
     for name in names:
@@ -309,7 +310,7 @@ def _read_local(folder: Folder) -> Old:
         server, address, model = (profile.get(key) for key in ("provider", "base_url", "model"))
         if not all(isinstance(value, str) and value.strip() for value in (server, address, model)) \
                 or server not in SERVERS:
-            raise SetupError(BAD_VALUE % (folder.name(file), "profiles"))
+            raise SetupError(tr(BAD_VALUE) % (folder.name(file), "profiles"))
         models.append("%s %s %s" % (server, this_computer(address), model))
     return Old(tokens=_local_tokens(folder), chat_id=chat, sender_id=chat, models=tuple(dict.fromkeys(models)))
 
@@ -339,7 +340,7 @@ SOURCES = (
         units=("grok-telegram-bridge.service",),
     ),
     Source(
-        "cursor-telegram", "Cursor · 텔레그램", ".config/cursor-telegram-bridge", ("bridge.env", "token.json"),
+        "grok-telegram", "Cursor · 텔레그램", ".config/cursor-telegram-bridge", ("bridge.env", "token.json"),
         tokens=_CURSOR.tokens, read=_CURSOR.read,
         program=r"cursor_telegram_bridge\.py",
         agents=("com.user.cursor-telegram-bridge",),
@@ -369,7 +370,7 @@ def running(env: Env, source: Source) -> List[str]:
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=_TIMEOUT, check=True,
         )
     except (OSError, subprocess.SubprocessError):
-        raise SetupError(PS_FAILED) from None
+        raise SetupError(tr(PS_FAILED)) from None
     # 편집기나 tail 이 연 같은 이름의 파일은 세지 않는다. 옛 브릿지는 모두 파이썬으로 돈다.
     program = re.compile(r"\S*python[\w.]*\s(?:.*[/\s])?%s(?:\s.*)?" % source.program, re.IGNORECASE)
     pids = []
@@ -401,7 +402,7 @@ def how_to_stop(env: Env, source: Source, pids: List[str]) -> str:
     lines = []
     services = registered(env, source)
     if services:
-        lines.append("터미널에서 이렇게 치면 꺼지고, 컴퓨터를 다시 켜도 켜지지 않아요. 옛 설정은 그대로 남아요.")
+        lines.append(tr("터미널에서 이렇게 치면 꺼지고, 컴퓨터를 다시 켜도 켜지지 않아요. 옛 설정은 그대로 남아요."))
         if env.platform == "darwin":
             for name in services:
                 lines.append("  launchctl disable gui/$(id -u)/%s" % name)
@@ -410,8 +411,8 @@ def how_to_stop(env: Env, source: Source, pids: List[str]) -> str:
             lines.append("  systemctl --user disable --now " + " ".join(services))
     if pids:
         lines.append(
-            "%s옛 브릿지를 켠 터미널 창에서 Ctrl+C 를 누르세요. (프로세스 번호 %s)"
-            % ("그래도 켜져 있으면 " if services else "", ", ".join(pids))
+            tr("%s옛 브릿지를 켠 터미널 창에서 Ctrl+C 를 누르세요. (프로세스 번호 %s)")
+            % (tr("그래도 켜져 있으면 ") if services else "", ", ".join(pids))
         )
     return "\n".join(lines)
 
@@ -429,7 +430,7 @@ def refuse_if_running(env: Env, combo: str, tokens: Mapping[str, str]) -> None:
             if all(slot.owner_of(used[slot.key]) != slot.owner_of(tokens[slot.key]) for slot in slots):
                 continue
         except SetupError as exc:
-            doubt = "\n" + MAYBE_SAME + str(exc)
+            doubt = "\n" + tr(MAYBE_SAME) + str(exc)
         pids = running(env, source)
         if pids:
-            raise SetupError(STILL_ON % source.label + doubt + "\n" + how_to_stop(env, source, pids))
+            raise SetupError(tr(STILL_ON) % tr(source.label) + doubt + "\n" + how_to_stop(env, source, pids))
