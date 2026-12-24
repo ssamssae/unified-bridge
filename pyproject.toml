@@ -4,14 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "unified-bridge"
-version = "0.1.0"
+version = "0.1.1"
 description = "Use the AI tools on your own computer from a messenger."
-readme = "README.md"
+readme = "README.en.md"  # PyPI 화면에 나오는 글. 그래서 이 글의 링크는 깃허브 전체 주소로 적는다
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Unified Bridge contributors" }]
 dependencies = []
+
+[project.urls]
+Source = "https://github.com/ssamssae/unified-bridge"
+"한국어 안내" = "https://github.com/ssamssae/unified-bridge/blob/main/README.md"
 
 [project.scripts]
 unified-bridge = "unified_bridge.setup.cli:main"

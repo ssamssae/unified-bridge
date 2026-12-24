@@ -32,7 +32,7 @@ from .tool_windows import find_windows, how_to_start, words_of
 
 WINDOWS_NOT_READY = "윈도에서는 아직 준비 중이에요. 윈도라면 WSL 안에서 해 주세요."
 NO_REAL_WINDOW = "연결할 수 있는 %s 창이 없어서 멈췄어요. 저장한 것은 없어요. 창을 켠 뒤 setup 을 다시 해 주세요."
-ASKS_LESS = "AI 가 스스로 검토하는 모드면 허가 카드가 오지 않아요. 나에게 묻게 바꾸는 법은 내려받은 폴더의 docs/permit.md 에 있어요."
+ASKS_LESS = "AI 가 스스로 검토하는 모드면 허가 카드가 오지 않아요. 나에게 묻게 바꾸는 법은 여기 있어요: https://github.com/ssamssae/unified-bridge/blob/main/docs/permit.md"
 NO_HIDDEN_INPUT = "여기서는 토큰을 숨겨서 받을 수 없어요. 터미널을 열고 직접 실행해 주세요."
 
 _TOKEN_TRIES = 3  # 칸마다

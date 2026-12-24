@@ -236,9 +236,9 @@ ENGLISH: Dict[str, str] = {
     "2/3  어느 메신저로 연결할까요?": "2/3  Which messenger do you want to use?",
     "\n설치를 마쳤어요.": "\nInstalled.",
     "상태 확인  %s doctor": "Check    %s doctor",
-    "AI 가 스스로 검토하는 모드면 허가 카드가 오지 않아요. 나에게 묻게 바꾸는 법은 내려받은 폴더의 docs/permit.md 에 있어요.":
+    "AI 가 스스로 검토하는 모드면 허가 카드가 오지 않아요. 나에게 묻게 바꾸는 법은 여기 있어요: https://github.com/ssamssae/unified-bridge/blob/main/docs/permit.md":
         "In a mode where the AI reviews commands by itself, no permission cards come. "
-        "docs/permit.en.md in the folder you downloaded shows how to make it ask you.",
+        "This page shows how to make it ask you: https://github.com/ssamssae/unified-bridge/blob/main/docs/permit.en.md",
     "%s 조합은 이미 설치돼 있어요. 덮어쓰면 옛 설정은 따로 보관해요.":
         "%s is already installed. If you overwrite it, the old settings are kept in a separate folder.",
     "덮어쓸까요?": "Overwrite it?",

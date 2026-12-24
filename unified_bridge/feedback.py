@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 
 from .language import tr
 
-VERSION = "0.1.0"  # pyproject.toml 의 version 과 같다. 시험이 견준다. 공개할 때마다 둘 다 올린다
+VERSION = "0.1.1"  # pyproject.toml 의 version 과 같다. 시험이 견준다. 공개할 때마다 둘 다 올린다
 ADDRESS = "https://kangdaejong.com/bridge/feedback/"
 AIS = ("claude", "codex", "grok", "cursor", "local", "gemini")
 MESSENGERS = ("telegram", "slack", "discord")

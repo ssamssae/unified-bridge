@@ -1,6 +1,6 @@
 # Unified Bridge
 
-[한국어](README.md)
+[한국어](https://github.com/ssamssae/unified-bridge/blob/main/README.md)
 
 Talk to the AI tool on your own computer from a messenger on your phone. You connect one AI tool to one messenger, and the bridge only accepts the 1:1 chat of the one person you register.
 
@@ -34,9 +34,9 @@ Every combination is built to send text and receive the answer. The rest depends
 
 You answer questions from Claude, Codex and Grok Build with buttons or text in the messenger. When they ask to use a tool, you see the exact command, file name or web address and pick **Allow once** or **Deny**. "Always allow" can only be picked on the computer. All three stop their work when you deny. For the old Grok CLI 1.0, Grok Build commands over 1,500 characters, MCP tools in Grok Build and permission windows we do not know, you only get a notice.
 
-**The AI does not always ask.** All three may start in a mode that reviews commands by itself. The AI then runs what it considers safe without asking, and no card comes to the messenger. The bridge only passes on what the AI asks. [If it goes ahead without asking](docs/permit.en.md#if-it-goes-ahead-without-asking) shows how to make it ask you.
+**The AI does not always ask.** All three may start in a mode that reviews commands by itself. The AI then runs what it considers safe without asking, and no card comes to the messenger. The bridge only passes on what the AI asks. [If it goes ahead without asking](https://github.com/ssamssae/unified-bridge/blob/main/docs/permit.en.md#if-it-goes-ahead-without-asking) shows how to make it ask you.
 
-When Claude asks, you can allow commands, editing, writing and reading files, reading and searching the web, MCP tools and plans (2.1.357). You also see the change itself and the folder a command runs in. If it is too long to show in full, you can only deny it. The details are in [docs/permit.en.md](docs/permit.en.md).
+When Claude asks, you can allow commands, editing, writing and reading files, reading and searching the web, MCP tools and plans (2.1.357). You also see the change itself and the folder a command runs in. If it is too long to show in full, you can only deny it. The details are in [docs/permit.en.md](https://github.com/ssamssae/unified-bridge/blob/main/docs/permit.en.md).
 
 When Grok Build asks to change a file, you see the new text. If it is over 1,500 characters or has characters that do not show, you see only the start and can only deny it. If the bridge cannot read the change, you can only deny it too.
 
@@ -46,11 +46,11 @@ In Slack the indicator is a line under your message saying that the app is worki
 
 `claude-telegram`, `local-telegram` and the three Grok combinations also understood voice. We attached a recorded audio file; we have not tried a message recorded with the microphone button. Claude and Grok use a speech-to-text tool (whisper-cli) if this computer has one. In a mode that asks you, they ask for permission each time. `codex` receives a voice file but could not tell what was said.
 
-When Gemini asks for permission, you see the exact values the tool will get. If you deny, it leaves that step out and goes on. It sees photos and hears voice messages itself, so you need no speech-to-text tool. In all three combinations we sent a photo, an audio file with speech, a text file and a PDF and got correct answers. A free account works. On a free account your chats are used for Google's improvements by default, so turn that off first. The [Gemini guide](docs/gemini.en.md) says how to do that, what `agy` does without asking, and what we have not tried yet (Linux, messages recorded with the microphone button, running out of the allowance, automatic start).
+When Gemini asks for permission, you see the exact values the tool will get. If you deny, it leaves that step out and goes on. It sees photos and hears voice messages itself, so you need no speech-to-text tool. In all three combinations we sent a photo, an audio file with speech, a text file and a PDF and got correct answers. A free account works. On a free account your chats are used for Google's improvements by default, so turn that off first. The [Gemini guide](https://github.com/ssamssae/unified-bridge/blob/main/docs/gemini.en.md) says how to do that, what `agy` does without asking, and what we have not tried yet (Linux, messages recorded with the microphone button, running out of the allowance, automatic start).
 
-A local model sees photos only if it is a vision model. Voice messages are turned into text by a speech-to-text tool on this computer. Text files and Word (docx) files are read as text. For `local-telegram` we sent a photo, a file and voice from the Telegram app and got answers (qwen2.5vl:3b on Ollama, whisper-cli). What to install is in the [local model guide](docs/local.en.md).
+A local model sees photos only if it is a vision model. Voice messages are turned into text by a speech-to-text tool on this computer. Text files and Word (docx) files are read as text. For `local-telegram` we sent a photo, a file and voice from the Telegram app and got answers (qwen2.5vl:3b on Ollama, whisper-cli). What to install is in the [local model guide](https://github.com/ssamssae/unified-bridge/blob/main/docs/local.en.md).
 
-`claude`, `codex`, `grok` and `gemini` can also send you the files they make. The bridge asks "Send this file?" first, with the buttons **Send** and **Do not send**. The details are in [docs/files.en.md](docs/files.en.md).
+`claude`, `codex`, `grok` and `gemini` can also send you the files they make. The bridge asks "Send this file?" first, with the buttons **Send** and **Do not send**. The details are in [docs/files.en.md](https://github.com/ssamssae/unified-bridge/blob/main/docs/files.en.md).
 
 To stop what the AI is doing, send only `stop` (or `멈춰`, `그만`, `중지`). Mixed with other words it is an ordinary message. In Telegram `/stop` works too. The bridge shows the end of what was written so far. If the AI was waiting for an answer or a permission, that is declined. Files already changed stay changed. Commands that Claude, Codex or Grok Build runs in the background may keep running; the bridge then tells you. Commands that Gemini runs end with it. If other messages were waiting, it asks whether to continue or clear them. Until you press **Continue** they do not go in; only a new message does.
 
@@ -63,13 +63,13 @@ If something does not work, or you would like something, send the bot only `feed
 ### 1. Get ready
 
 - macOS, Linux, or WSL on Windows. Python 3.9 or later.
-- An internet connection while installing. `pip` downloads its build tool (setuptools). The bridge itself needs no other Python package.
+- An internet connection while installing. `pip` downloads the bridge. It needs no other Python package.
 - `tmux`. You can skip it if you only use a local model or Gemini.
 - On Ubuntu and Debian, `sudo apt install python3-venv tmux` gives you both. With Homebrew on macOS, use `brew install tmux`.
 - The AI tool you want to use, installed on this computer. Start it once and finish logging in. The bridge does not log in for you.
 - Install Grok Build with `curl -fsSL https://x.ai/cli/unified/install.sh | bash`. The first time you type `grok`, a browser opens and you sign in there ([official guide](https://docs.grok.com/build/overview)).
-- For Gemini, install it and sign in with the two lines in the [Gemini guide](docs/gemini.en.md).
-- One bot in your messenger. See [Make a bot](#make-a-bot). Telegram is the shortest.
+- For Gemini, install it and sign in with the two lines in the [Gemini guide](https://github.com/ssamssae/unified-bridge/blob/main/docs/gemini.en.md).
+- One bot in your messenger. See [Make a bot](https://github.com/ssamssae/unified-bridge/blob/main/README.en.md#make-a-bot). Telegram is the shortest.
 
 ### 2. Start the AI
 
@@ -82,13 +82,17 @@ The first time, it asks whether you trust the folder. If you do, pick yes with t
 
 ### 3. Install the bridge
 
-Download this repository: on the GitHub page, use **Code** → **Download ZIP** and unpack it, or use `git clone`. In a terminal, `cd` into that folder (the one with `pyproject.toml`) and run these in order.
+Run these in a terminal, in order. The bridge comes from [PyPI](https://pypi.org/project/unified-bridge/).
 
     python3 -m venv ~/.local/share/unified-bridge
-    ~/.local/share/unified-bridge/bin/pip install --no-cache-dir .
+    ~/.local/share/unified-bridge/bin/pip install --no-cache-dir --upgrade unified-bridge
     export PATH="$PATH:$HOME/.local/share/unified-bridge/bin"
 
 The third line only affects the terminal you have open. Run it again in a new terminal.
+
+**To update later**, run the second line again, then stop the bridge and start it again. Your bots and settings stay.
+
+**To install from the code**, download [this repository](https://github.com/ssamssae/unified-bridge), `cd` into the folder with `pyproject.toml`, and type `.` instead of `unified-bridge` in the second line.
 
 ### 4. Connect
 
@@ -111,7 +115,7 @@ If you see more numbered choices, several AI windows or models are open: pick on
 
 Send your bot a message and the AI's answer comes back. The bridge stops when you close the terminal. To keep it running, start it inside `tmux new-session -s bridge`.
 
-If something fails, run `unified-bridge doctor` and look at the lines marked ❌. The full list of problems is in [docs/troubleshooting.en.md](docs/troubleshooting.en.md). If that does not help, write to us in the [feedback form](https://kangdaejong.com/bridge/feedback/). You do not sign in.
+If something fails, run `unified-bridge doctor` and look at the lines marked ❌. The full list of problems is in [docs/troubleshooting.en.md](https://github.com/ssamssae/unified-bridge/blob/main/docs/troubleshooting.en.md). If that does not help, write to us in the [feedback form](https://kangdaejong.com/bridge/feedback/). You do not sign in.
 
 ## Make a bot
 
@@ -142,7 +146,7 @@ When we did this on 2026-12-23, Socket Mode, Events, Interactivity and the Messa
 4. **OAuth2** → **OAuth2 URL Generator**: pick only the `bot` scope and no permissions. Open the link at the bottom and add the bot to your own server. You and the bot must share a server to open a 1:1 chat.
 5. **General Information**: leave **Interactions Endpoint URL** empty.
 
-We followed the Slack and Discord steps on the real screens on 2026-12-23. The Telegram names come from the official documents, read on 2026-12-22. The links, and the names we could not confirm, are at the end of [docs/telegram.en.md](docs/telegram.en.md), [docs/slack.en.md](docs/slack.en.md) and [docs/discord.en.md](docs/discord.en.md). Those pages also say what to do if someone saw your token, and how to delete the bot.
+We followed the Slack and Discord steps on the real screens on 2026-12-23. The Telegram names come from the official documents, read on 2026-12-22. The links, and the names we could not confirm, are at the end of [docs/telegram.en.md](https://github.com/ssamssae/unified-bridge/blob/main/docs/telegram.en.md), [docs/slack.en.md](https://github.com/ssamssae/unified-bridge/blob/main/docs/slack.en.md) and [docs/discord.en.md](https://github.com/ssamssae/unified-bridge/blob/main/docs/discord.en.md). Those pages also say what to do if someone saw your token, and how to delete the bot.
 
 ## Everyday commands
 
@@ -155,8 +159,8 @@ Replace `claude-telegram` with the combination you installed.
 | `unified-bridge list` | Shows the combinations you installed |
 | `unified-bridge feedback` | Shows the address of the form for telling us what does not work. It also works when the bot does not answer or nothing is installed yet |
 | `unified-bridge setup` | Installs another combination, or reinstalls one. Each combination needs its own bot |
-| `unified-bridge import --dry-run` | Shows whether settings from our older bridges can be copied. Changes nothing. [Guide, in Korean](docs/import.md) |
-| `unified-bridge service install claude-telegram` | Starts the bridge whenever you log in to the computer. If the AI window is missing, the bridge waits for it. [Details](docs/service.en.md) |
+| `unified-bridge import --dry-run` | Shows whether settings from our older bridges can be copied. Changes nothing. [Guide, in Korean](https://github.com/ssamssae/unified-bridge/blob/main/docs/import.md) |
+| `unified-bridge service install claude-telegram` | Starts the bridge whenever you log in to the computer. If the AI window is missing, the bridge waits for it. [Details](https://github.com/ssamssae/unified-bridge/blob/main/docs/service.en.md) |
 | `unified-bridge service status` | Shows whether the bridge started this way is working, and why if it is not |
 | `unified-bridge service uninstall claude-telegram` | Stops it and removes the registration. Your settings stay |
 | `unified-bridge remove claude-telegram` | Asks, then deletes the files that combination created and its autostart registration |
@@ -179,17 +183,17 @@ If you did step 3 before step 2, the tokens are still in `~/.config/unified-brid
 
 **Where the token is.** In `~/.config/unified-bridge/<combination>/token.json`. Only your user can read the file (`0600`), but it is not encrypted. When you overwrite a combination, the old token moves to `~/.config/unified-bridge/backups/`. `remove` deletes both.
 
-**Can the AI send my files on its own.** A file goes out only if the AI marks it for sending and you press **Send**. Files outside the AI's work folder and the bridge's outbox folder, hidden files, and files that look like keys are refused before you are asked. When your message seems to ask for a file, the bridge adds one line to it, so that the AI knows how to send files. [docs/files.en.md](docs/files.en.md) shows that exact line and has more.
+**Can the AI send my files on its own.** A file goes out only if the AI marks it for sending and you press **Send**. Files outside the AI's work folder and the bridge's outbox folder, hidden files, and files that look like keys are refused before you are asked. When your message seems to ask for a file, the bridge adds one line to it, so that the AI knows how to send files. [docs/files.en.md](https://github.com/ssamssae/unified-bridge/blob/main/docs/files.en.md) shows that exact line and has more.
 
 **Can a secret leak through a link the AI writes.** Text hidden in a web page or a document can trick the AI into writing a link with a secret in it. Messengers open links by themselves to make a preview. So the bridge turns previews off and sends links in a way that the messenger's servers do not open. **If you press a link, it does open.** Before you press one you do not know, check whether there is long text after the `?`. An AI that can read the web can also send things out without the messenger, so check the address when you allow it to read a page.
 
-**Where your messages go.** Your messages and the AI's answers pass through the servers of the messenger you chose, even with a local model. With a cloud model in Ollama or LM Link in LM Studio, they also go to [a model outside this computer](docs/local.en.md#models-that-run-somewhere-else). Do not send anything that must not be stored there.
+**Where your messages go.** Your messages and the AI's answers pass through the servers of the messenger you chose, even with a local model. With a cloud model in Ollama or LM Link in LM Studio, they also go to [a model outside this computer](https://github.com/ssamssae/unified-bridge/blob/main/docs/local.en.md#models-that-run-somewhere-else). Do not send anything that must not be stored there.
 
 **Does anything go to the makers on its own.** No. The address of the feedback form only holds the version of the bridge and the kind of AI, messenger and computer. Your messages, files, tokens, and the names of folders and accounts are not in it. When you open the address, those four go to our website. What you write goes only when you send it. The same address is added to messages about errors that are hard to solve yourself, once a day for each error.
 
 **Which files stay on the computer.** The numbers of received messages, the files you sent, and the dates when the feedback address was added to an error are in `~/.local/state/unified-bridge/`. Removing a combination deletes its own. The bridge does not store your conversation, but the AI tool keeps its own record of it.
 
-**You follow the messenger's rules for your own bot.** Slack and Discord have developer terms. Discord forbids training AI models on message content. If your AI has a setting that uses your chats for training, turn it off. [docs/discord.en.md](docs/discord.en.md) has more.
+**You follow the messenger's rules for your own bot.** Slack and Discord have developer terms. Discord forbids training AI models on message content. If your AI has a setting that uses your chats for training, turn it off. [docs/discord.en.md](https://github.com/ssamssae/unified-bridge/blob/main/docs/discord.en.md) has more.
 
 ## What does not work
 
@@ -211,4 +215,4 @@ If you did step 3 before step 2, the tokens are still in `~/.config/unified-brid
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/ssamssae/unified-bridge/blob/main/LICENSE)

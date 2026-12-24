@@ -61,7 +61,7 @@ AI 가 하던 일은 「멈춰」, 「그만」, 「중지」, 「stop」 가운
 ### 1. 준비
 
 - 맥, 리눅스, 윈도의 WSL 가운데 하나. 파이썬 3.9 이상.
-- 설치할 때 인터넷. `pip` 가 설치에 쓰는 도구(setuptools)를 내려받는다. 브릿지가 따로 쓰는 파이썬 패키지는 없다.
+- 설치할 때 인터넷. `pip` 가 브릿지를 내려받는다. 브릿지가 따로 쓰는 파이썬 패키지는 없다.
 - `tmux`. 로컬 모델이나 제미나이만 쓰면 없어도 된다.
 - 우분투와 데비안은 `sudo apt install python3-venv tmux` 로 둘 다 갖춘다. 맥의 Homebrew 는 `brew install tmux` 다.
 - 쓸 AI 도구. 컴퓨터에 설치하고, 한 번 켜서 로그인까지 마쳐 둔다. 브릿지는 로그인을 대신하지 않는다.
@@ -80,13 +80,17 @@ AI 가 하던 일은 「멈춰」, 「그만」, 「중지」, 「stop」 가운
 
 ### 3. 브릿지 넣기
 
-이 저장소를 컴퓨터에 내려받는다. GitHub 화면의 **Code** → **Download ZIP** 으로 받아 압축을 풀거나 `git clone` 으로 받는다. 터미널에서 `cd` 로 그 폴더(`pyproject.toml` 이 있는 곳)에 들어가 차례로 친다.
+터미널에서 차례로 친다. 브릿지는 [PyPI](https://pypi.org/project/unified-bridge/) 에서 내려온다.
 
     python3 -m venv ~/.local/share/unified-bridge
-    ~/.local/share/unified-bridge/bin/pip install --no-cache-dir .
+    ~/.local/share/unified-bridge/bin/pip install --no-cache-dir --upgrade unified-bridge
     export PATH="$PATH:$HOME/.local/share/unified-bridge/bin"
 
 셋째 줄은 지금 연 터미널에만 먹는다. 새 터미널에서는 다시 친다.
+
+**나중에 업데이트할 때**는 둘째 줄을 다시 치고, 브릿지를 껐다가 다시 켠다. 봇과 설정은 그대로 남는다.
+
+**코드로 설치할 때**는 [이 저장소](https://github.com/ssamssae/unified-bridge)를 내려받고, `cd` 로 `pyproject.toml` 이 있는 폴더에 들어가 둘째 줄의 `unified-bridge` 자리에 `.` 을 친다.
 
 ### 4. 연결하기
 
