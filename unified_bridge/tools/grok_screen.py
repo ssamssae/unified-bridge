@@ -47,6 +47,7 @@ _COUNT = re.compile(r"  (?:\[(\d+)/(\d+)\] )?↑/↓ navigate\b")
 _FREEFORM, _FREEFORM_HINT = "z", "Type your answer here"
 _PERMIT = re.compile(r"  (\d| ) \((.)\) (.*)")
 _COMMAND = re.compile(r"  [│┆] ?(.*)")
+_COMMAND_ROW = re.compile(r"\s*┃  [│┆]")
 _CUT = "… Ctrl+F to expand"
 _ALLOW_ONCE = ("Yes, proceed", "Yes", "Yes, allow once")
 _REJECT = "No, reject"
@@ -114,12 +115,30 @@ def read_screen(captured: str) -> Screen:
         asking=bool(_ASKING.search(live)),
         blocked=bool(_BLOCKED.search(live)),
         approval=bool(_APPROVAL.search(live)),
-        card=_card(lines) if top is None else None,
+        card=_card([_unfold(row) for row in cells(captured, on=4, off=24)]) if top is None else None,
         cancels=bool(_CANCELS.search(live)),
         away=away,
         tasks=bool(_TASKS.search(live)),
         ended={"T": "cancelled", "W": "finished"}.get(ends[-1][:1], "") if ends else "",
     )
+
+
+def _unfold(row: Row) -> str:
+    """화면의 한 줄. 명령의 줄을 접은 자리에 그린 표시는 빈칸으로 되돌린다.
+
+    그록은 그 자리의 빈칸을 밑줄 친 「·」로 그린다. 앞줄의 끝에 오고, 자리가 없으면 다음 줄 맨 앞의 ┆ 바로 뒤에 온다.
+    밑줄이 없거나 줄 가운데 있는 「·」는 명령의 글자다. 그것까지 떼면 다른 명령이 기록과 같아 보인다.
+    """
+    text = [" " if ch == "\u00a0" else ch for ch, _ in row]
+    head = _COMMAND_ROW.match("".join(text))
+    if head:
+        places = range(head.end(), len("".join(text).rstrip()))
+        for order in (places, reversed(places)):
+            for place in order:
+                if row[place] != ("·", True):
+                    break
+                text[place] = " "
+    return "".join(text).rstrip()
 
 
 def _card(lines: List[str]) -> Optional[Card]:
@@ -194,8 +213,7 @@ def _permit_card(rows: List[str], keys: str) -> Optional[PermitCard]:
         elif allow or reject:
             continue
         elif part:
-            text = part.group(1)
-            command.append(text[:-1] if text.endswith("·") else text)  # 화면에서만 바꾼 줄의 표시다
+            command.append(part.group(1))
         elif row.startswith("  ›  "):
             title = [row[5:].strip()]
         elif title and not command and row.startswith(" " * 5):

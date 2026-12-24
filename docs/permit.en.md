@@ -15,7 +15,8 @@ This works in the three Claude combinations (`claude-telegram`, `claude-slack`, 
 | Run a command | The whole command, the folder it runs in, and any warning Claude added |
 | Edit, create or overwrite a file | The file name, the change, and the folder |
 | Read a file outside the work folder | The path of the file |
-| Read or search the web | The address or the search words |
+| Read a web page | The whole address and what Claude wants to find there. Letters outside English look like `%EB%8C%80` in the address |
+| Search the web | The search words |
 | Use an MCP tool | The tool's name and the values it gets |
 | Start with a plan | The plan. If you allow it, Claude switches to manual mode and asks again each time it changes a file |
 
@@ -27,8 +28,8 @@ If the bridge cannot show everything you would allow, there is no **Allow once**
 - It is over 1,500 characters.
 - It has characters with no width, or characters that change the direction of the text.
 - The command, the address or the file name has a character that looks like a space but is not one. It is written like `[U+00A0]`.
+- The bridge could not match the web address a subagent wants to read with Claude's record exactly. This happens with an `@` in front (`https://a@b`) or with `..` in the address.
 - The screen does not match Claude's chat record, or the folder it runs in is not known.
-- Sometimes only Deny is offered when Claude wants to read a web address (2.1.357). We are fixing this.
 
 ## Good to know
 
@@ -42,5 +43,6 @@ If the bridge cannot show everything you would allow, there is no **Allow once**
 On 2026-12-24 with Claude Code 2.1.357 (Sonnet 5.6), with the bridge in Korean.
 
 - `claude-slack`: we allowed a command and reading the web, and denied writing a new file. We also sent `멈춰` (stop) while Claude was waiting for permission.
+- Reading the web: at first you could only allow short addresses in plain English letters. An address wider than the Claude window, or with Korean letters in it, only offered **Deny**, so we fixed that. After the fix we connected Claude's real screen to a fake AI server and allowed a long address and a Korean one. We also did this through `claude-discord`: Claude asked to read an address wider than the window and a Korean one, we pressed **Allow once**, and the answers came back. Once, a card with only **Deny** came first, and a card with **Allow once** followed a second later. When that happens, use the later card.
 - `claude-discord`: we allowed editing a file, a plan and writing a new file, and denied a command. For a command of 60 lines, only Deny was offered.
 - `claude-telegram`: we allowed reading a file, a command and writing a new file, and denied a command, pressing the buttons in the Telegram desktop app. An MCP tool was allowed by a test program.

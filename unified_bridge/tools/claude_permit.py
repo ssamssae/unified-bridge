@@ -14,6 +14,7 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote, urlsplit
 
 from ..invisible import has_invisible, has_odd_space, mark_odd_spaces
 from ..language import tr
@@ -50,6 +51,7 @@ _MORE = re.compile(r" [↑↓] \d+ more lines?.*")
 _PLAN_MORE = re.compile(r".* [↑↓]")
 _CUT = re.compile(r"\s*…(?: \+?\d+ .*)?")
 _MARKED_INVISIBLE = re.compile(r"<U\+[0-9A-Fa-f]{4,6}>")
+_URL, _PROMPT = "url: ", "prompt:"  # 웹 읽기 허가의 두 칸
 _SEARCH = "Claude wants to search the web for: "
 _TRUST = " Trust this folder?"
 _CANCEL = "esc to cancel"
@@ -96,15 +98,20 @@ class Permit:
             return None
         if not field:
             return True
-        real, shown = str(payload.get(field, "")), compact(self.text)
+        real = str(payload.get(field, ""))
         if has_invisible(real) or has_odd_space(real):
             return False
         if self.kind == "command":
-            return compact(real) == shown
+            return compact(real) == compact(self.text)
         if self.kind in _FILES:  # 작업 폴더에서부터 짧게 적는다. 밖이면 ../ 로 시작한다
             name = re.sub(r"^(?:~/|(?:\.\./)+)", "", compact(self.name))
             return compact("/" + real).endswith("/" + name.lstrip("/"))
-        return bool(real) and compact(real) in shown
+        if self.kind == "fetch":
+            address, _, prompt = self.text.partition("\n")
+            known, asked = _address(real), str(payload.get("prompt", ""))
+            return (bool(known) and address in (_URL + known, _URL + real)
+                    and not has_invisible(asked) and _letters(prompt) == _letters(_PROMPT + asked))
+        return bool(real) and _letters(real) in _letters(self.text)
 
 
 def read_permit(lines: List[str]) -> Optional[Permit]:
@@ -149,6 +156,7 @@ def _read_dialog(lines: List[str], top: int, asking: int, question: str, allow: 
         return None
     body = lines[start + 1:end]
     text = _command(body) if kind == "command" else "\n".join(line[1:] for line in body)
+    text = _whole_address(text) if kind == "fetch" and text else text
     notes = [_unmarked(line) for line in lines[end + 1:asking] if line] if kind not in ("mcp", "search") else []
     return Permit(
         kind=kind,
@@ -236,6 +244,39 @@ def _command(rows: List[str]) -> Optional[str]:
     if len(rows) == 1 and not marked[0]:
         return rows[0][1:]
     return "\n".join(row[3:] for row in rows) if len(rows) > 1 and all(marked) else None
+
+
+def _letters(text: str) -> str:
+    """견주기 위한 글. 창보다 긴 글은 줄마다 │ 가 끼어 있다."""
+    return compact(text.replace("│", ""))
+
+
+def _whole_address(text: str) -> str:
+    """창보다 긴 주소는 여러 줄로 나뉘고 줄마다 │ 가 붙는다. 한 줄로 잇는다. 표준 주소에는 빈칸이 없다."""
+    rows = [re.sub(r"^│ ?", "", row) for row in text.split("\n")]
+    end = next((number for number, row in enumerate(rows) if row.startswith(_PROMPT)), len(rows))
+    if not rows[0].startswith(_URL) or any(" " in row for row in [rows[0][len(_URL):]] + rows[1:end]):
+        return text
+    return "\n".join(["".join(rows[:end])] + text.split("\n")[end:])
+
+
+def _address(url: str) -> str:
+    """기록의 주소를 클로드가 허가 창에 적는 표준 모양으로 바꾼다. 한글은 %EB 처럼, 도메인의 한글은 xn-- 로 적는다.
+
+    똑같이 바꾸지 못하면 화면과 달라져서 「거절」만 나온다. 앞에 아이디나 암호가 붙은 주소(https://a@b)는 @ 앞을
+    읽을 곳으로 잘못 보기 쉬워서 바꾸지 않는다. 빈 문자열이면 견줄 수 없는 주소다.
+    """
+    try:
+        parts = urlsplit(url)
+        host, port = (parts.hostname or "").encode("idna").decode("ascii"), parts.port
+    except ValueError:
+        return ""
+    if not host or "@" in parts.netloc or parts.scheme not in ("http", "https"):
+        return ""
+    place = "" if port in (None, {"http": 80, "https": 443}[parts.scheme]) else ":%d" % port
+    out = parts.scheme + "://" + host + place + quote(parts.path or "/", safe="!$%&'()*+,/:;=@[]|")
+    out += "?" + quote(parts.query, safe="!$%&()*+,/:;=?@[\\]^`{|}") if parts.query else ""
+    return out + ("#" + quote(parts.fragment, safe="!#$%&'()*+,/:;=?@[\\]^{|}") if parts.fragment else "")
 
 
 def _unmarked(line: str) -> str:

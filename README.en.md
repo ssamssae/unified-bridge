@@ -192,7 +192,6 @@ If you did step 3 before step 2, the tokens are still in `~/.config/unified-brid
 - A local model server on another computer. Only this computer's address is accepted.
 - Keeping messages that were waiting in line when the bridge stopped. They are lost.
 - Grok Build with a changed `GROK_HOME`, Grok Build with several chats open in one window (`/new` does this too; quit and restart Grok to begin a new chat), and tmux sessions whose name starts with `$`.
-- Some Grok Build commands that wrap right before a space on the screen. You only get a notice, without buttons, and choose on the computer. We are fixing this.
 - Finding an AI window that moved. While the bridge is running, it follows the window it is connected to. If the AI in that place was started in another folder than at setup, the bridge does not connect and tells you. To use that folder, type `unified-bridge run <combination>` in a terminal and answer `y`. You keep your token and pairing. After you changed the order of your tmux windows, run `unified-bridge setup` again.
 - Sending a message or stopping at the very moment someone types in the AI window on the computer. What was being typed may be sent along with your message, or erased.
 - Stopping messages that were queued on the computer as well. `stop` ends only what the AI is doing now. Claude goes on with the queued message.
