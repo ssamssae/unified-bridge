@@ -125,6 +125,8 @@ AI 가 하던 일은 「멈춰」, 「그만」, 「중지」, 「stop」 가운
 | `unified-bridge service uninstall claude-telegram` | 저절로 켜기를 끄고 등록을 지운다. 설정은 남는다 |
 | `unified-bridge remove claude-telegram` | 그 조합이 만든 파일과 자동 시작 등록을 물어본 뒤 지운다 |
 
+텔레그램과 슬랙에서는 AI 의 답에 있는 굵은 글씨(`**글**`), 짧은 코드, 코드 묶음, 링크(`[글](https://…)`)를 메신저의 꾸밈으로 바꿔 보낸다. 링크는 `http` 와 `https` 주소만 바꾸고, 보이는 글이 다른 주소처럼 생겼으면 바꾸지 않는다. 표와 다른 꾸밈, 허가를 묻는 카드, 브릿지의 안내문은 글자 그대로다. 디스코드는 스스로 꾸며 보여서 바꾸지 않는다. 꾸민 답은 2026-12-25 에 `claude-telegram` 과 `claude-slack` 의 진짜 화면에서 봤다. 다른 AI 와 묶었을 때는 따로 보지 않았다. 끄려면 `~/.config/unified-bridge/settings.json` 에 `"format_answers": false` 를 적고 브릿지를 다시 켠다. 그러면 답도 AI 가 쓴 글자 그대로 간다.
+
 ## 지우는 방법
 
 1. 켜 둔 브릿지를 Ctrl+C 로 끈다.

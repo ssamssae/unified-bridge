@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "unified-bridge"
-version = "0.1.1"
+version = "0.1.2"
 description = "Use the AI tools on your own computer from a messenger."
 readme = "README.en.md"  # PyPI 화면에 나오는 글. 그래서 이 글의 링크는 깃허브 전체 주소로 적는다
 requires-python = ">=3.9"

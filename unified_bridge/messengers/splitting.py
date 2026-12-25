@@ -113,6 +113,16 @@ def _find_cut(text: str, start: int, room: int, blocks: _Blocks) -> int:
     return cut if cut > start else end  # 자를 수 없는 한 벌이 한도를 넘으면 어쩔 수 없이 자른다
 
 
+def code_blocks(text: str) -> List[_Block]:
+    """글의 코드 묶음. 꾸밈을 읽는 쪽이 나누는 쪽과 같은 눈으로 본다."""
+    return _code_blocks(text)
+
+
+def units(text: str) -> int:
+    """UTF-16 으로 몇 칸인가. 텔레그램은 글의 길이와 자리를 이 칸으로 센다."""
+    return _units(text)
+
+
 def _code_blocks(text: str) -> List[_Block]:
     blocks = []
     opened = None  # (여는 줄의 처음, 안쪽의 처음, 여는 줄, 표시)

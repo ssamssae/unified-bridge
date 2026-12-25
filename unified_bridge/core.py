@@ -158,8 +158,12 @@ class Bridge:
         clock: Callable[[], float] = time.monotonic,
         question_retries: int = 3,
         question_retry_wait: float = 5.0,
+        format_answers: bool = True,
     ) -> None:
-        """question_retries 는 확실히 안 간 질문을 처음 한 번 말고 더 보내 보는 횟수다."""
+        """question_retries 는 확실히 안 간 질문을 처음 한 번 말고 더 보내 보는 횟수다.
+
+        format_answers 를 끄면 AI 의 답도 안내문처럼 글자 그대로 보낸다.
+        """
         if not _COMBO_ID.fullmatch(combo_id):
             raise ValueError("combo_id must look like tool-messenger")
         self._combo_id = combo_id
@@ -171,6 +175,7 @@ class Bridge:
         self._clock = clock
         self._question_retries = question_retries
         self._question_retry_wait = question_retry_wait
+        self._format_answers = format_answers
         self._session_lock = session_lock(state_dir, agent_session)
         self._combo_dir = state_dir / "combos" / combo_id
         self._combo_lock = FileLock(self._combo_dir / "bridge.lock")
@@ -529,8 +534,10 @@ class Bridge:
             if self._files_out() is not None:
                 text, marked = split_marks(text)
                 paths = list(result.files) + marked
-            if text or not paths:
-                self._say(text or self._notices.empty_final)
+            if text:  # 꾸미는 것은 이 글뿐이다. 안내문과 카드에는 표시하지 않는다
+                self._send(Outbound(kind="text", text=text, answer=self._format_answers))
+            elif not paths:
+                self._say(self._notices.empty_final)
             if paths:
                 self._offer(paths)
         else:

@@ -150,6 +150,7 @@ def connect(
         allowlist=Allowlist(chat_id=config.chat_id, sender_id=config.sender_id),
         messenger=messenger,
         tool=tool,
+        format_answers=store.format_answers(),
     )
     return bridge, messenger.on_signal
 

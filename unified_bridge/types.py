@@ -75,6 +75,7 @@ class Outbound:
     text: str = ""
     card: Optional[Card] = None
     file_path: str = ""
+    answer: bool = False  # AI 의 마지막 답이다. 메신저가 굵은 글씨, 코드, 링크를 제 꾸밈으로 보여 줘도 된다
 
 
 @dataclass(frozen=True)

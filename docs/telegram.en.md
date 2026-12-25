@@ -11,6 +11,7 @@ The steps to make the bot are in the [README](../README.en.md#telegram). This pa
 - Use one bot for one program only. If another bridge already uses the bot, make a new one.
 - Files you send from your phone can be up to 20MB.
 - Telegram keeps messages sent while the bridge was off for up to 24 hours and delivers them when it is on again.
+- Bold text (`**text**`), inline code, code blocks and links (`[text](https://…)`) in the AI's answer are sent as Telegram formatting. Other formatting, such as tables, italics and headings, is shown exactly as the AI typed it. Permission cards and the bridge's own notices are not changed. If Telegram refuses the formatting, the bridge sends the same text once more exactly as typed. We saw formatted answers on the real Telegram screen with `claude-telegram` on 2026-12-25. The README says how to turn this off.
 
 ## If you lost the token or someone saw it
 

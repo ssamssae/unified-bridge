@@ -31,7 +31,7 @@ If you change a scope or an event, install the app again with **Reinstall to (yo
 - While the AI works, Slack shows a line under your message that the app is working. It is not a new message, so you are only notified when the answer comes. If you stop the bridge while the AI works, the line goes away by itself a little later.
 - Use one app for one program only. If two programs use it, Slack splits the messages between them.
 - Messages sent while the bridge was off did not arrive when it was turned on again.
-- Formatting such as bold text or tables is shown exactly as the AI typed it.
+- Bold text (`**text**`), inline code, code blocks and links (`[text](https://…)`) in the AI's answer are sent as Slack formatting. Other formatting, such as tables, italics and headings, is shown exactly as the AI typed it. Permission cards and the bridge's own notices are not changed. We saw formatted answers on the real Slack screen with `claude-slack` on 2026-12-25. The README says how to turn this off.
 
 ## If someone saw your token
 

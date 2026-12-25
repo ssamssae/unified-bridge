@@ -165,6 +165,8 @@ Replace `claude-telegram` with the combination you installed.
 | `unified-bridge service uninstall claude-telegram` | Stops it and removes the registration. Your settings stay |
 | `unified-bridge remove claude-telegram` | Asks, then deletes the files that combination created and its autostart registration |
 
+On Telegram and Slack, bold text (`**text**`), inline code, code blocks and links (`[text](https://…)`) in the AI's answer are sent as the messenger's own formatting. Only `http` and `https` links are changed, and a link whose visible text looks like a different address is left as typed. Tables, other formatting, permission cards and the bridge's own notices stay exactly as typed. Discord formats answers by itself, so nothing changes there. We saw formatted answers on the real screens of `claude-telegram` and `claude-slack` on 2026-12-25. We have not checked them with the other AI tools. To turn this off, write `"format_answers": false` in `~/.config/unified-bridge/settings.json` and start the bridge again. Answers then go out exactly as the AI typed them.
+
 ## Uninstall
 
 1. Stop the running bridge with Ctrl+C.

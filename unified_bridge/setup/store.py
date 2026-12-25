@@ -2,7 +2,7 @@
 
 ~/.config/unified-bridge/<조합>/token.json, config.json   폴더 0700, 파일 0600
 ~/.config/unified-bridge/backups/<조합>-<때>/             덮어쓸 때 옮겨 둔 옛 폴더
-~/.config/unified-bridge/settings.json                    화면의 언어. 조합들이 같이 쓴다
+~/.config/unified-bridge/settings.json                    화면의 언어, 답을 꾸밀지. 조합들이 같이 쓴다
 ~/.local/state/unified-bridge/                            Bridge 의 state_dir. 조합들이 같이 쓴다
 """
 
@@ -80,8 +80,20 @@ class Store:
     def save_language(self, language: str) -> None:
         ensure_private_dir(self._base)
         fresh = self._base / (".new-" + secrets.token_hex(4))
-        _write(fresh, {"language": language})
+        _write(fresh, {**self._other_settings(), "language": language})
         os.replace(fresh, self._settings)
+
+    def format_answers(self) -> bool:
+        """AI 의 답에서 굵은 글씨, 코드, 링크를 꾸며 보일까. settings.json 에 "format_answers": false 를 적으면 끈다."""
+        return self._other_settings().get("format_answers") is not False
+
+    def _other_settings(self) -> Dict[str, Any]:
+        """사람이 손으로 적은 다른 칸. 언어를 저장할 때 지우지 않는다."""
+        try:
+            saved = json.loads(self._settings.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {name: value for name, value in saved.items() if name != "language"} if isinstance(saved, dict) else {}
 
     def load(self, combo: str) -> Config:
         data = _read(self.config_file(combo), tr(CONFIG_BAD))

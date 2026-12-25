@@ -26,6 +26,7 @@ from .files import (
     ELSEWHERE, NOTHING, REFUSED, TOO_BIG, FileNotReceived, Inbox, Remote, inbound_fields, is_socket_of, kind_of,
 )
 from ..language import tr
+from .markdown import runs_of
 from .splitting import split_as_sent
 
 log = logging.getLogger("unified_bridge.slack")
@@ -34,7 +35,8 @@ API_BASE = "https://slack.com/api"
 FILES_BASE = "https://files.slack.com"  # 슬랙이 갖고 있는 파일은 여기 있다. 토큰은 여기에만 보낸다
 SOCKET_DOMAIN = "slack.com"  # reference/methods/apps.connections.open 의 예는 wss-….slack.com 이다
 MAX_TEXT = 4000  # 글 하나. 바꿔 적은 &lt; 까지 센다
-MAX_SECTION = 3000  # 단추가 달린 글
+MAX_SECTION = 3000  # 단추가 달린 글. 꾸민 답도 같은 rich_text 라서 이 길이로 나눈다
+MAX_ELEMENTS = 200  # 꾸민 답 하나에 넣는 토막. 넘으면 꾸미지 않는다
 MAX_ACTION_ID = 255
 MAX_BUTTON_LABEL = 75
 BUTTONS_PER_ROW = 25
@@ -99,6 +101,9 @@ _TOKEN_ERRORS = (
 _CHAT_ERRORS = ("channel_not_found", "not_in_channel", "is_archived", "messages_tab_disabled", "restricted_action")
 # 슬랙은 이 오류가 나도 일부가 처리됐을 수 있다고 한다.
 _MAYBE_DONE = ("internal_error", "fatal_error", "service_unavailable")
+# 꾸민 블록을 슬랙이 받지 않는다는 답. 글은 가지 않았다. invalid_blocks_format 도 첫 이름으로 시작한다.
+# 3000자와 토막 200개는 어림값이라서, 그 안이어도 블록이 너무 길다고 할 수 있다.
+_BLOCKS_REFUSED = ("invalid_blocks", "msg_blocks_too_long")
 
 _DONE = "done"
 _REFUSED = "refused"  # 슬랙이 안 된다고 답했다
@@ -219,7 +224,7 @@ class SlackPort:
 
     def _send_new(self, outbound: Outbound) -> Result:
         if outbound.kind == "text":
-            return self._send_text(outbound.text)
+            return self._send_text(outbound.text, styled=outbound.answer)
         if outbound.kind == "card" and outbound.card is not None:
             return self._send_card(outbound.card)
         if outbound.kind == "file":
@@ -395,20 +400,29 @@ class SlackPort:
         params = {"channel_id": self._chat_id, "thread_ts": ts, "status": status}
         return self._ask("assistant.threads.setStatus", params, self._bot_token, retries=0)
 
-    def _send_text(self, text: str) -> Result:
+    def _send_text(self, text: str, styled: bool = False) -> Result:
+        """styled 는 AI 의 답이다. 꾸밀 것이 있을 때만 다른 길로 간다."""
+        if styled and any(run.styled for run in runs_of(text)):
+            return self._send_pieces(_pieces(text, MAX_SECTION), styled=True)
         return self._send_pieces(_pieces(text, MAX_TEXT))
 
-    def _send_pieces(self, pieces: List[str], card: Optional[Card] = None) -> Result:
-        """카드의 단추는 마지막 조각에 단다."""
+    def _send_pieces(self, pieces: List[str], card: Optional[Card] = None, styled: bool = False) -> Result:
+        """카드의 단추는 마지막 조각에 단다. styled 면 조각마다 꾸밈을 따로 읽는다."""
         if not pieces:
             log.warning("slack_failed what=chat.postMessage reason=blank_text")
             return Result(tr("보낼 글이 비어 있어요."))
         for number, piece in enumerate(pieces, 1):
             params: Dict[str, Any] = {"channel": self._chat_id, "text": _escape(piece), **NO_PREVIEW}
+            plain = None
+            shown = _shown(piece) if styled else None
             if card:
                 params["mrkdwn"] = False  # 알림에 나오는 글이다
                 params["blocks"] = [_written(piece)] + (_button_rows(card.buttons) if number == len(pieces) else [])
-            result = self._deliver("chat.postMessage", params)
+            elif shown is not None:
+                plain = dict(params)
+                # text 는 알림에 나온다. 별표를 벗긴 글을 넣고, 거기서도 사람을 부르지 않게 바꿔 적는다.
+                params.update(text=_escape(shown[0]), mrkdwn=False, blocks=[shown[1]])
+            result = self._deliver("chat.postMessage", params, plain=plain)
             if not result.ok:
                 # 앞 조각이 갔으면 처음부터 다시 보낼 때 그 조각이 두 번 간다.
                 return result if number == 1 else replace(result, unknown=True)
@@ -462,14 +476,21 @@ class SlackPort:
         shared = {"files": [{"id": place.result.get("file_id"), "title": path.name}], "channel_id": self._chat_id}
         return self._deliver("files.completeUploadExternal", shared)
 
-    def _deliver(self, method: str, params: Dict[str, Any], patient: bool = True) -> Result:
-        """patient 가 아니면 한 번만 해 보고 기다리지 않는다."""
+    def _deliver(
+        self, method: str, params: Dict[str, Any], patient: bool = True, plain: Optional[Dict[str, Any]] = None
+    ) -> Result:
+        """patient 가 아니면 한 번만 해 보고 기다리지 않는다. plain 은 꾸밈을 뺀 같은 글이다."""
         wait = self._send_after - self._clock()
         if wait > 0:
             if not patient or wait > MAX_FLOOD_WAIT:
                 return Result(tr(FLOODED))
             self._sleep(wait)
-        reply = self._ask(method, params, self._bot_token, repeatable=False, retries=RETRIES if patient else 0)
+        retries = RETRIES if patient else 0
+        reply = self._ask(method, params, self._bot_token, repeatable=False, retries=retries)
+        if plain is not None and reply.state == _REFUSED and reply.code.startswith(_BLOCKS_REFUSED):
+            # 슬랙이 꾸밈을 받지 않았다. 글은 가지 않았으니 꾸밈 없이 한 번만 다시 보낸다.
+            log.warning("slack_blocks_refused what=%s", method)
+            reply = self._ask(method, plain, self._bot_token, repeatable=False, retries=retries)
         if reply.retry_after:
             self._send_after = self._clock() + reply.retry_after
         if reply.state == _UNKNOWN:
@@ -646,6 +667,52 @@ def _card_text(card: Card) -> str:
     """단추에 다 안 들어가는 보기는 글에 모두 적는다."""
     long = ["• " + button.label for button in card.buttons if len(button.label) > MAX_BUTTON_LABEL]
     return mark_invisible("\n\n".join([card.title] + (["\n".join(long)] if long else [])))
+
+
+def _shown(piece: str) -> Optional[Tuple[str, Dict[str, Any]]]:
+    """(별표와 괄호를 벗긴 글, rich_text 블록). 꾸밀 것이 없거나 토막이 너무 많으면 None 이다.
+
+    글 토막(text)과 링크(link)만 만든다. 사람이나 채널을 부르는 토막(user, broadcast)은 만들지 않아서
+    AI 가 쓴 <!channel> 과 <@U…> 는 글자로만 보인다.
+    """
+    runs = runs_of(piece.strip())
+    if not any(run.styled for run in runs):
+        return None
+    elements: List[Dict[str, Any]] = []
+    section: List[Dict[str, Any]] = []
+    count = 0
+
+    def close() -> None:
+        """코드 묶음은 스스로 줄을 바꾼다. 그 앞의 줄바꿈 하나는 뺀다."""
+        last = section[-1] if section else {}
+        if last.get("type") == "text" and "style" not in last and last["text"].endswith("\n"):
+            last["text"] = last["text"][:-1]
+            if not last["text"]:
+                section.pop()
+        if section:
+            elements.append({"type": "rich_text_section", "elements": list(section)})
+            section.clear()
+
+    after_block = False
+    for run in runs:
+        text = run.text[1:] if after_block and not run.styled and run.text.startswith("\n") else run.text
+        after_block = run.block
+        count += 1
+        if run.block:
+            close()
+            elements.append({"type": "rich_text_preformatted", "elements": [{"type": "text", "text": text}]})
+        elif text:
+            element: Dict[str, Any] = {"type": "text", "text": text}
+            if run.url:
+                element = {"type": "link", "url": run.url, "text": text}
+            style = {name: True for name in ("bold", "code") if getattr(run, name)}
+            if style:
+                element["style"] = style
+            section.append(element)
+    close()
+    if count > MAX_ELEMENTS:
+        return None
+    return "".join(run.text for run in runs), {"type": "rich_text", "elements": elements}
 
 
 def _written(text: str) -> Dict[str, Any]:

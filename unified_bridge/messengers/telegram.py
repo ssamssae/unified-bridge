@@ -25,7 +25,8 @@ from ..invisible import mark_invisible
 from ..types import OK, Card, Inbound, Outbound, Result
 from .files import MAX_DOWNLOAD, TooBig, private_file, safe_suffix, save
 from ..language import tr
-from .splitting import split_text
+from .markdown import runs_of
+from .splitting import split_text, units
 
 log = logging.getLogger("unified_bridge.telegram")
 
@@ -41,6 +42,7 @@ COMMANDS_TIMEOUT = 10.0
 # 끄지 않으면 텔레그램 서버가 글의 첫 주소를 연다. AI 가 비밀을 주소에 적었으면 아무도 누르지 않아도 새 나간다.
 NO_PREVIEW = {"is_disabled": True}
 MAX_FLOOD_WAIT = 60.0  # 이보다 오래 쉬라고 하면 기다리지 않고 실패로 돌려준다
+MAX_ENTITIES = 100  # 글 하나의 꾸밈. 넘는 것은 텔레그램이 버려서 링크의 주소가 사라진다
 
 TOKEN_FILE_OPEN = "토큰 파일을 다른 사용자도 볼 수 있어요. 권한을 0600 으로 바꿔 주세요."
 TOKEN_FILE_BAD = "토큰 파일을 읽을 수 없거나 토큰 모양이 아니에요."
@@ -175,7 +177,7 @@ class TelegramPort:
 
     def send(self, outbound: Outbound) -> Result:
         if outbound.kind == "text":
-            return self._send_text(outbound.text)
+            return self._send_text(outbound.text, styled=outbound.answer)
         if outbound.kind == "typing":
             body = _json_body({"chat_id": self._chat_id, "action": "typing"})
             return self._deliver("sendChatAction", body, patient=False)
@@ -279,7 +281,10 @@ class TelegramPort:
 
     # 보내기
 
-    def _send_text(self, text: str, keyboard: Optional[List[List[Dict[str, str]]]] = None) -> Result:
+    def _send_text(
+        self, text: str, keyboard: Optional[List[List[Dict[str, str]]]] = None, styled: bool = False
+    ) -> Result:
+        """styled 는 AI 의 답이다. 나눈 조각마다 꾸밈을 따로 읽어서 자리가 조각 안에서 맞는다."""
         parts = split_text(text, MAX_TEXT, fences=keyboard is None)
         if not parts:
             log.warning("telegram_failed what=sendMessage reason=blank_text")
@@ -288,7 +293,12 @@ class TelegramPort:
             params: Dict[str, Any] = {"chat_id": self._chat_id, "text": part, "link_preview_options": NO_PREVIEW}
             if keyboard and number == len(parts):
                 params["reply_markup"] = {"inline_keyboard": keyboard}
-            result = self._deliver("sendMessage", _json_body(params))
+            plain = None
+            shown = _shown(part) if styled else None
+            if shown is not None:
+                plain = _json_body(params)
+                params.update(text=shown[0], entities=shown[1])
+            result = self._deliver("sendMessage", _json_body(params), plain=plain)
             if not result.ok:
                 # 앞 조각이 갔으면 처음부터 다시 보낼 때 그 조각이 두 번 간다.
                 return result if number == 1 else replace(result, unknown=True)
@@ -335,15 +345,25 @@ class TelegramPort:
         return Result(tr(UPLOAD_TOO_BIG), notice=tr(UPLOAD_TOO_BIG))
 
     def _deliver(
-        self, method: str, body: Tuple[bytes, str], timeout: Optional[float] = None, patient: bool = True
+        self,
+        method: str,
+        body: Tuple[bytes, str],
+        timeout: Optional[float] = None,
+        patient: bool = True,
+        plain: Optional[Tuple[bytes, str]] = None,
     ) -> Result:
-        """patient 가 아니면 한 번만 해 보고 기다리지 않는다."""
+        """patient 가 아니면 한 번만 해 보고 기다리지 않는다. plain 은 꾸밈을 뺀 같은 글이다."""
         wait = self._send_after - self._clock()
         if wait > 0:
             if not patient or wait > MAX_FLOOD_WAIT:
                 return Result(tr(FLOODED))
             self._sleep(wait)
-        reply = self._ask(method, body, timeout=timeout, repeatable=False, retries=RETRIES if patient else 0)
+        retries = RETRIES if patient else 0
+        reply = self._ask(method, body, timeout=timeout, repeatable=False, retries=retries)
+        if plain is not None and reply.state == _REFUSED and reply.code == 400:
+            # 텔레그램이 꾸밈을 받지 않았다. 글은 가지 않았으니 꾸밈 없이 한 번만 다시 보낸다.
+            log.warning("telegram_entities_refused what=%s", method)
+            reply = self._ask(method, plain, timeout=timeout, repeatable=False, retries=retries)
         if reply.code == 429:
             self._send_after = self._clock() + reply.retry_after
         if reply.state == _UNKNOWN:
@@ -416,6 +436,44 @@ def _read_token(path: Path) -> Tuple[str, str]:
 
 def _json_body(params: Dict[str, Any]) -> Tuple[bytes, str]:
     return json.dumps(params).encode("ascii"), "application/json"
+
+
+def _shown(part: str) -> Optional[Tuple[str, List[Dict[str, Any]]]]:
+    """(별표와 괄호를 벗긴 글, entities). 꾸밀 것이 없거나 너무 많으면 None 이고, 그때는 글자 그대로 보낸다.
+
+    parse_mode 는 켜지 않는다. 글 속의 특수 글자 하나로 글 전체가 거절된다. 자리는 UTF-16 칸으로 센다.
+    """
+    runs = runs_of(part)
+    raw = "".join(run.text for run in runs)
+    text = raw.strip()
+    # 텔레그램은 글의 앞뒤 빈칸을 뗀다. 그만큼 자리를 당기고, 글 밖으로 나간 것은 자른다.
+    position, size = -units(raw[: len(raw) - len(raw.lstrip())]), units(text)
+    spans: List[List[Any]] = []  # [종류, 처음, 끝, 같은 것끼리 잇는 표시, 더 적을 값]
+    for run in runs:
+        end = position + units(run.text)
+        kinds = (
+            ("text_link", bool(run.url), run.link, {"url": run.url}),
+            ("bold", run.bold, 0, {}),
+            ("code", run.code, None, {}),
+            ("pre", run.block, None, {"language": run.language} if run.language else {}),
+        )
+        for kind, on, mark, extra in kinds:
+            if not on:
+                continue
+            last = next((span for span in reversed(spans) if span[0] == kind), None)
+            if last is not None and mark is not None and last[2] == position and last[3] == mark:
+                last[2] = end  # 굵은 글 속의 링크처럼 토막이 갈렸어도 꾸밈은 하나다
+            else:
+                spans.append([kind, position, end, mark, extra])
+        position = end
+    entities = []
+    for kind, start, end, _, extra in spans:
+        start, end = max(start, 0), min(end, size)
+        if end > start:
+            entities.append({"type": kind, "offset": start, "length": end - start, **extra})
+    if not entities or len(entities) > MAX_ENTITIES:
+        return None
+    return text, sorted(entities, key=lambda entity: (entity["offset"], -entity["length"]))
 
 
 def _file_body(chat_id: str, name: str, data: bytes) -> Tuple[bytes, str]:
